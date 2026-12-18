@@ -1020,6 +1020,44 @@ private slots:
         }
     }
 
+    void testPortamentoAndPitchBendAreContinuous() {
+        // Automatic portamento: the pitch glides from the previous note, centred on the note start,
+        // with no step at the edges of its window (the old version jumped there).
+        std::vector<utau::core::Note> notes(2);
+        notes[0].id = 1; notes[0].startTick = 0; notes[0].lengthTicks = 480; notes[0].noteNum = 60;
+        notes[1].id = 2; notes[1].startTick = 480; notes[1].lengthTicks = 480; notes[1].noteNum = 72;
+        notes[1].portamentoMs = 100.0;
+        const double secPerMs = 0.001;
+        const double noteStartSec = 0.5; // 480 ticks at 120 BPM
+        auto pitchAtMs = [&](double ms) {
+            return utau::core::evaluatePitchAtTime(notes, 1, noteStartSec + ms * secPerMs, 120.0, true);
+        };
+        QVERIFY(std::abs(pitchAtMs(-80.0) - 60.0) < 1e-6); // before the window: previous pitch
+        QVERIFY(std::abs(pitchAtMs(80.0) - 72.0) < 1e-6);  // after the window: this note's pitch
+        QVERIFY(std::abs(pitchAtMs(0.0) - 66.0) < 0.05);   // centre of the glide
+        double prev = pitchAtMs(-200.0);
+        for (double ms = -199.0; ms <= 200.0; ms += 1.0) {
+            const double cur = pitchAtMs(ms);
+            QVERIFY(std::abs(cur - prev) < 0.2); // no step anywhere along the curve
+            prev = cur;
+        }
+        double minMs = 0.0, maxMs = 0.0;
+        utau::core::pitchCurveExtentMs(notes, 1, 120.0, true, minMs, maxMs);
+        QCOMPARE(minMs, -50.0);
+        QVERIFY(maxMs >= 500.0 - 1e-6 && maxMs <= 500.0 + 1e-6);
+
+        // Mode1 pitch bend: its extent covers samples that start before the note.
+        notes[1].pitchBend = {0.0, 100.0, 200.0};
+        notes[1].pbStartMs = -30.0;
+        utau::core::pitchCurveExtentMs(notes, 1, 120.0, false, minMs, maxMs);
+        QCOMPARE(minMs, -30.0);
+        QVERIFY(maxMs >= 500.0 - 1e-6);
+
+        // Mode2 off: no automatic portamento, pitch stays on the note.
+        notes[1].pitchBend.clear();
+        QVERIFY(std::abs(utau::core::evaluatePitchAtTime(notes, 1, noteStartSec - 0.01, 120.0, false) - 72.0) < 1e-6);
+    }
+
     void testContinuationNotesSustainPreviousPhoneme() {
         // "+" / "-" continue the previous phoneme: no preutterance and no new attack.
         const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";

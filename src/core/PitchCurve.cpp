@@ -107,6 +107,55 @@ void ensureDefaultMode2Points(Note& note, const Note* prevNote) {
     note.pitchPoints.push_back(PitchControlPoint{note.portamentoMs, 0.0, PitchCurveType::S});
 }
 
+bool isAutoPortamentoNeighbor(const Note& cur, const Note& prev, double tempo) {
+    if (cur.portamentoMs <= 1.0) return false;
+    if (prev.lyric == "R" || prev.lyric == "r") return false;
+    const double noteTempo = cur.tempoOverride.value_or(tempo);
+    const double gapSec = ticksToSec(cur.startTick, noteTempo) -
+                          ticksToSec(prev.startTick + prev.lengthTicks, noteTempo);
+    return gapSec >= -0.05 && gapSec <= 0.12;
+}
+
+namespace {
+
+/// The portamento a note gets when it has no explicit points: the pitch glides from the previous
+/// note over `portamentoMs`, centred on the note start (half before, half after).
+struct PortamentoDefault {
+    double startMs;
+    double startSemis;
+    PitchControlPoint point;
+};
+
+PortamentoDefault defaultPortamento(int prevNoteNum, int noteNum, double portamentoMs) {
+    return PortamentoDefault{
+        -portamentoMs * 0.5,
+        static_cast<double>(prevNoteNum - noteNum),
+        PitchControlPoint{portamentoMs, 0.0, PitchCurveType::S}};
+}
+
+/// Pitch offset (semitones) of an explicit Mode2 curve at `localMs`. The curve starts at
+/// (startMs, startSemis) and each point is a segment of `widthMs` ending at its offset. Before
+/// the start the pitch is the start offset, after the last point it holds the last offset.
+double explicitOffsetAt(double localMs, double startMs, double startSemis,
+                        const PitchControlPoint* pts, size_t count) {
+    double curT = startMs;
+    double curP = startSemis;
+    if (localMs <= curT) return curP;
+    for (size_t i = 0; i < count; ++i) {
+        const double nextT = curT + std::max(0.01, pts[i].widthMs);
+        const double nextP = pts[i].pitchOffsetSemis;
+        if (localMs <= nextT) {
+            const double frac = (localMs - curT) / (nextT - curT);
+            return curP + (nextP - curP) * interpSegment(frac, pts[i].curveType);
+        }
+        curT = nextT;
+        curP = nextP;
+    }
+    return curP;
+}
+
+} // namespace
+
 double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteIndex,
                            double timeSec, double tempo, bool mode2) {
     if (noteIndex >= sortedNotes.size()) return 60.0;
@@ -116,48 +165,20 @@ double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteInde
     const double noteDurSec = std::max(0.01, ticksToSec(note.lengthTicks, noteTempo));
     const double localSec = timeSec - noteStartSec;
     const double localMs = localSec * 1000.0;
+    (void)noteDurSec;
 
     double pitch = static_cast<double>(note.noteNum);
 
     if (mode2) {
         if (!note.pitchPoints.empty()) {
-            // Mode2 explicit control points (PBS, PBW, PBY, PBM)
-            double curT = note.pbsTimeMs;
-            double curP = note.pbsPitchSemis;
-            if (localMs <= curT) {
-                pitch += curP;
-            } else {
-                bool matched = false;
-                for (const auto& pt : note.pitchPoints) {
-                    const double nextT = curT + std::max(0.01, pt.widthMs);
-                    const double nextP = pt.pitchOffsetSemis;
-                    if (localMs <= nextT) {
-                        const double frac = (localMs - curT) / (nextT - curT);
-                        pitch += curP + (nextP - curP) * interpSegment(frac, pt.curveType);
-                        matched = true;
-                        break;
-                    }
-                    curT = nextT;
-                    curP = nextP;
-                }
-                if (!matched) {
-                    pitch += curP;
-                }
-            }
-        } else if (noteIndex > 0 && note.portamentoMs > 1.0) {
-            // Auto Mode2 S-curve portamento from previous adjacent note
-            const Note& prev = sortedNotes[noteIndex - 1];
-            const double prevEndSec = ticksToSec(prev.startTick + prev.lengthTicks, noteTempo);
-            const double gapSec = noteStartSec - prevEndSec;
-            if (gapSec >= -0.05 && gapSec <= 0.12 && prev.lyric != "R" && prev.lyric != "r") {
-                const double portSec = std::min(note.portamentoMs / 1000.0, noteDurSec * 0.75);
-                const double halfPort = portSec * 0.5;
-                if (localSec >= -halfPort && localSec <= halfPort && portSec > 1e-4) {
-                    const double t = (localSec + halfPort) / portSec;
-                    const double sCurve = interpSegment(t, PitchCurveType::S);
-                    pitch = prev.noteNum + (note.noteNum - prev.noteNum) * sCurve;
-                }
-            }
+            // Explicit Mode2 control points (PBS, PBW, PBY, PBM)
+            pitch += explicitOffsetAt(localMs, note.pbsTimeMs, note.pbsPitchSemis,
+                                      note.pitchPoints.data(), note.pitchPoints.size());
+        } else if (noteIndex > 0 && isAutoPortamentoNeighbor(note, sortedNotes[noteIndex - 1], tempo)) {
+            // Automatic portamento: the same curve the editor would write as explicit points.
+            const PortamentoDefault d = defaultPortamento(sortedNotes[noteIndex - 1].noteNum,
+                                                          note.noteNum, note.portamentoMs);
+            pitch += explicitOffsetAt(localMs, d.startMs, d.startSemis, &d.point, 1);
         }
     }
 
@@ -177,28 +198,36 @@ double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteInde
         }
     }
 
-    // Vibrato (VBR) on the tail of the note
-    const double vibPct = (note.vibratoLengthPct > 0.0)
-        ? note.vibratoLengthPct
-        : (note.modulation > 0 ? std::min(80.0, note.modulation * 0.65) : 0.0);
-    if (vibPct > 0.0 && localSec > 0.0) {
-        const double vibStart = noteDurSec * (1.0 - std::clamp(vibPct, 0.0, 100.0) / 100.0);
-        if (localSec >= vibStart) {
-            const double vibElapsed = localSec - vibStart;
-            const double vibTotal = std::max(0.01, noteDurSec - vibStart);
-            const double fadeInSec = std::max(1e-4, vibTotal * (std::clamp(note.vbrFadeInPct, 0.0, 100.0) / 100.0));
-            const double fadeOutSec = std::max(1e-4, vibTotal * (std::clamp(note.vbrFadeOutPct, 0.0, 100.0) / 100.0));
-            const double envIn = std::min(1.0, vibElapsed / fadeInSec);
-            const double envOut = std::min(1.0, std::max(0.0, (vibTotal - vibElapsed) / fadeOutSec));
-            const double periodSec = std::max(0.05, note.vibratoPeriodMs / 1000.0);
-            const double phaseRad = (note.vbrPhasePct / 100.0) * 2.0 * kPi;
-            const double depthSemis = (note.vibratoDepthCents / 100.0) * envIn * envOut;
-            const double offsetSemis = (note.vbrPitchOffsetPct / 100.0) * (note.vibratoDepthCents / 100.0);
-            pitch += std::sin(2.0 * kPi * vibElapsed / periodSec + phaseRad) * depthSemis + offsetSemis;
+    return pitch;
+}
+
+void pitchCurveExtentMs(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo,
+                        bool mode2, double& minMs, double& maxMs) {
+    minMs = 0.0;
+    maxMs = 0.0;
+    if (noteIndex >= sortedNotes.size()) return;
+    const Note& note = sortedNotes[noteIndex];
+    const double noteTempo = note.tempoOverride.value_or(tempo);
+    maxMs = ticksToSec(note.lengthTicks, noteTempo) * 1000.0;
+
+    if (mode2) {
+        if (!note.pitchPoints.empty()) {
+            double t = note.pbsTimeMs;
+            minMs = std::min(minMs, t);
+            for (const auto& pt : note.pitchPoints) {
+                t += std::max(0.01, pt.widthMs);
+            }
+            maxMs = std::max(maxMs, t);
+        } else if (noteIndex > 0 && isAutoPortamentoNeighbor(note, sortedNotes[noteIndex - 1], tempo)) {
+            const double half = note.portamentoMs * 0.5;
+            minMs = std::min(minMs, -half);
+            maxMs = std::max(maxMs, half);
         }
     }
-
-    return pitch;
+    if (!note.pitchBend.empty()) {
+        minMs = std::min(minMs, note.pbStartMs);
+        maxMs = std::max(maxMs, note.pbStartMs + 5.0 * static_cast<double>(note.pitchBend.size()));
+    }
 }
 
 std::array<EnvelopePoint, 7> envelopePoints(const Envelope& env, double noteDurMs) {

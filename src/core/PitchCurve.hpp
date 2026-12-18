@@ -46,4 +46,14 @@ double evaluateEnvelopeAtTime(const Envelope& env, double localSec, double noteD
 /// Ensures a note has default Mode2 control points initialized from its previous neighbor.
 void ensureDefaultMode2Points(Note& note, const Note* prevNote);
 
+/// True when `prev` (the note just before `cur` in time) is close enough for an automatic Mode2
+/// portamento into `cur`. Evaluation and the editor both use this, so they always agree.
+bool isAutoPortamentoNeighbor(const Note& cur, const Note& prev, double tempo);
+
+/// Time span (ms, relative to the note start) that the note's Mode2 curve and Mode1 pitch bend
+/// occupy, including the portamento that starts before the note and control points past its end.
+/// The piano roll draws the whole span so nothing outside the note is lost.
+void pitchCurveExtentMs(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo,
+                        bool mode2, double& minMs, double& maxMs);
+
 } // namespace utau::core

@@ -388,8 +388,7 @@ void PianoRollWidget::syncAutoMode2Connections() {
         const core::Note* prev = nullptr;
         if (k > 0) {
             const core::Note& cand = m_notes[order[k - 1]];
-            const int gap = cur.startTick - (cand.startTick + cand.lengthTicks);
-            if (gap >= -60 && gap <= 120 && cand.lyric != "R" && cand.lyric != "r") {
+            if (core::isAutoPortamentoNeighbor(cur, cand, m_tempo)) {
                 prev = &cand;
             }
         }
@@ -783,8 +782,16 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
         const auto& note = sorted[idx];
         if (note.lyric == "R" || note.lyric == "r") continue;
 
-        const int xStart = tickToX(note.startTick);
-        const int xEnd = tickToX(note.startTick + note.lengthTicks);
+        // Draw the whole span the curve occupies (pre-note portamento, points past the note end),
+        // not just the note body, so nothing the synth renders is hidden.
+        double minMs = 0.0;
+        double maxMs = 0.0;
+        core::pitchCurveExtentMs(sorted, idx, m_tempo, m_mode2, minMs, maxMs);
+        auto xAtMs = [&](double ms) {
+            return tickToX(static_cast<int>(std::lround(note.startTick + ms / msPerTick)));
+        };
+        const int xStart = xAtMs(minMs);
+        const int xEnd = xAtMs(maxMs);
         if (xEnd < area.left() || xStart > area.right()) continue;
 
         const int clampedStart = std::max(area.left(), xStart);
