@@ -1,0 +1,156 @@
+#pragma once
+
+#include "audio/AudioPlayer.hpp"
+#include "audio/SynthEngine.hpp"
+#include "audio/VoicebankCache.hpp"
+#include "core/Models.hpp"
+#include "core/UtauPlugin.hpp"
+#include "ui/SettingsDialog.hpp"
+
+#include <QMainWindow>
+#include <atomic>
+#include <thread>
+#include <vector>
+
+class QCheckBox;
+class QCloseEvent;
+class QComboBox;
+class QDoubleSpinBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
+class QMenu;
+class QSpinBox;
+class QTabWidget;
+class QTimer;
+
+namespace utau::ui {
+
+class OtoEditorWidget;
+class PianoRollWidget;
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
+    ~MainWindow() override;
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private slots:
+    void onNewProject();
+    void onOpenUst();
+    void onSaveUst();
+    void onSaveUstAs();
+    void onExportWav();
+    void onLoadOtoIni();
+    void onLoadVoicebankDir();
+    void onOpenSettings();
+    void onUndo();
+    void onRedo();
+    void onPlayToggle();
+    void onStop();
+    void onPlaybackTick();
+    void onNoteSelected(int noteId);
+    void onNotesChanged();
+    void onInspectorEdited();
+    void onOtoItemClicked(QListWidgetItem* item);
+    void onOtoItemActivated(QListWidgetItem* item);
+    void onOtoEntryEdited(const core::OtoEntry& updated);
+    void onOtoAuditionRequested(const core::OtoEntry& entry);
+    void onOtoSaveRequested();
+    void onNoteAuditionRequested(const core::Note& note);
+    void onKeyAuditionRequested(int midiNote);
+
+private:
+    void setupMenuBar();
+    void setupToolBar();
+    void setupCentralUi();
+    void setupShortcuts();
+    void applySettings();
+    void loadDemoProject();
+    void openUstPath(const QString& path);
+    bool saveUstToPath(const QString& path);
+    bool maybeSaveChanges();
+    void setDirty(bool dirty);
+    void updateWindowTitle();
+    void refreshRecentMenu();
+    void syncInspectorFromNote(int noteId);
+    void pushUndoSnapshot();
+    void refreshOtoList();
+    void scanSingersFolder();
+    void loadVoicebankDirectory(const QString& dir);
+    void applyMode2PointsToSelected();
+    void clearPitchOnSelected();
+    void applyAutoCrossfade();
+    void resetAllEnvelopes();
+    void applyBatchLyrics();
+    void ensureDefaultTrack();
+    void syncActiveTrackFromRoll();
+    void switchActiveTrack(int index);
+    void refreshLayersList();
+    void updateGhostTracks();
+    void showVoicebankProfile();
+    void refreshPluginsMenu();
+    void runUtauPlugin(const core::UtauPluginInfo& plugin);
+    void openPrefixMapDialog();
+    void stopRenderThread();
+
+    core::Project m_project;
+    core::Voicebank m_voicebank;
+    std::string m_otoFilePath;
+    QString m_currentUstPath;
+    bool m_isDirty = false;
+    AppSettings m_settings;
+
+    audio::VoicebankCache m_vbCache;
+    audio::SynthEngine m_synth;
+    audio::AudioPlayer m_player;
+
+    QMenu* m_recentMenu = nullptr;
+    QMenu* m_pluginsMenu = nullptr;
+    QTabWidget* m_tabs = nullptr;
+    PianoRollWidget* m_pianoRoll = nullptr;
+    OtoEditorWidget* m_otoEditor = nullptr;
+    QTimer* m_playTimer = nullptr;
+    bool m_playing = false;
+    int m_playStartTick = 0;
+    std::atomic<bool> m_renderCancel{false};
+    std::thread m_renderThread;
+
+    std::vector<std::vector<core::Note>> m_undoStack;
+    std::vector<std::vector<core::Note>> m_redoStack;
+    std::vector<core::Note> m_lastCommittedNotes;
+    bool m_applyingHistory = false;
+
+    QLabel* m_vbIconLabel = nullptr;
+    QComboBox* m_toolCombo = nullptr;
+    QComboBox* m_paramCombo = nullptr;
+    QDoubleSpinBox* m_bpmSpin = nullptr;
+    QComboBox* m_snapCombo = nullptr;
+    QComboBox* m_lengthCombo = nullptr;
+    QLineEdit* m_batchLyricEdit = nullptr;
+    QCheckBox* m_mode2Check = nullptr;
+    QLineEdit* m_globalFlagsEdit = nullptr;
+
+    QLineEdit* m_lyricEdit = nullptr;
+    QSpinBox* m_noteNumSpin = nullptr;
+    QSpinBox* m_lengthSpin = nullptr;
+    QSpinBox* m_intensitySpin = nullptr;
+    QSpinBox* m_velocitySpin = nullptr;
+    QSpinBox* m_modulationSpin = nullptr;
+    QDoubleSpinBox* m_portamentoSpin = nullptr;
+    QDoubleSpinBox* m_vibratoSpin = nullptr;
+    QLineEdit* m_noteFlagsEdit = nullptr;
+
+    QListWidget* m_otoList = nullptr;
+    QListWidget* m_layersList = nullptr;
+    QComboBox* m_singerCombo = nullptr;
+    bool m_updatingInspector = false;
+};
+
+} // namespace utau::ui

@@ -1,0 +1,1139 @@
+#include "audio/Resampler.hpp"
+#include "audio/SynthEngine.hpp"
+#include "audio/VoicebankCache.hpp"
+#include "audio/Wavtool.hpp"
+#include "core/Encoding.hpp"
+#include "core/FrqFile.hpp"
+#include "core/JapanesePhonemizer.hpp"
+#include "core/OtoParser.hpp"
+#include "core/PitchCurve.hpp"
+#include "core/PrefixMap.hpp"
+#include "core/UstParser.hpp"
+#include "core/UstWriter.hpp"
+#include "core/UtauPitchCodec.hpp"
+#include "core/UtauPlugin.hpp"
+#include "core/WavFile.hpp"
+
+#include <QFileInfo>
+#include <QTemporaryDir>
+#include <QTest>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace {
+
+float rmsWindow(const std::vector<float>& samples, size_t startIdx, size_t count) {
+    if (startIdx >= samples.size() || count == 0) return 0.0f;
+    const size_t endIdx = std::min(samples.size(), startIdx + count);
+    double sumSq = 0.0;
+    for (size_t i = startIdx; i < endIdx; ++i) {
+        const double s = samples[i];
+        sumSq += s * s;
+    }
+    return static_cast<float>(std::sqrt(sumSq / static_cast<double>(endIdx - startIdx)));
+}
+
+float minSlidingRms(const std::vector<float>& samples, size_t startIdx, size_t endIdx, size_t winSamples) {
+    const size_t clampedEnd = std::min(samples.size(), endIdx);
+    if (startIdx >= clampedEnd) return 0.0f;
+    const size_t avail = clampedEnd - startIdx;
+    const size_t win = std::min(winSamples, avail);
+    if (win == 0) return 0.0f;
+    float minRms = std::numeric_limits<float>::max();
+    const size_t step = std::max<size_t>(1, win / 4);
+    for (size_t i = startIdx; i + win <= clampedEnd; i += step) {
+        minRms = std::min(minRms, rmsWindow(samples, i, win));
+    }
+    return (minRms == std::numeric_limits<float>::max()) ? 0.0f : minRms;
+}
+
+float maxSampleJumpInWindow(const std::vector<float>& samples, size_t startIdx, size_t endIdx) {
+    const size_t clampedEnd = std::min(samples.size(), endIdx);
+    if (startIdx + 1 >= clampedEnd) return 0.0f;
+    float maxJump = 0.0f;
+    for (size_t i = startIdx + 1; i < clampedEnd; ++i) {
+        maxJump = std::max(maxJump, std::abs(samples[i] - samples[i - 1]));
+    }
+    return maxJump;
+}
+
+size_t activeEndSample(const std::vector<float>& samples, float threshold = 1e-4f) {
+    for (size_t i = samples.size(); i > 0; --i) {
+        if (std::abs(samples[i - 1]) > threshold) {
+            return i - 1;
+        }
+    }
+    return 0;
+}
+
+constexpr size_t msToSamples(double ms, int sr = 44100) {
+    return static_cast<size_t>(ms * static_cast<double>(sr) / 1000.0 + 0.5);
+}
+
+std::vector<float> makeSine(double freqHz, double durationSec, float amp = 0.5f,
+                            double phaseRad = 0.0, int sr = 44100) {
+    const size_t n = static_cast<size_t>(durationSec * sr + 0.5);
+    std::vector<float> out(n);
+    constexpr double kTwoPi = 6.28318530717958647692;
+    for (size_t i = 0; i < n; ++i) {
+        out[i] = amp * static_cast<float>(
+            std::sin(kTwoPi * freqHz * static_cast<double>(i) / static_cast<double>(sr) + phaseRad));
+    }
+    return out;
+}
+
+utau::core::Project makeSequenceProject(double tempo, int lengthTicks,
+                                        const std::vector<std::pair<std::string, int>>& items) {
+    utau::core::Project proj;
+    proj.tempo = tempo;
+    proj.mode2 = true;
+    int tick = 0;
+    int id = 1;
+    for (const auto& [lyric, midi] : items) {
+        utau::core::Note n;
+        n.id = id++;
+        n.startTick = tick;
+        n.lengthTicks = lengthTicks;
+        n.noteNum = midi;
+        n.lyric = lyric;
+        proj.notes.push_back(n);
+        tick += lengthTicks;
+    }
+    return proj;
+}
+
+} // namespace
+
+class CoreTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void testShiftJisConversion() {
+        // "あ" in Shift-JIS (0x82, 0xA0) -> UTF-8 "\xE3\x81\x82"
+        const std::string sjis = "\x82\xA0";
+        const std::string utf8 = utau::core::toUtf8(sjis);
+        QCOMPARE(utf8, std::string("\xE3\x81\x82"));
+    }
+
+    void testOtoIniParsing() {
+        const std::string raw =
+            "a.wav=\x82\xA0,10.5,45.0,-120.0,35.0,12.0\n"
+            "i.wav=,5,30,-90,20,5\r\n";
+
+        const auto entries = utau::core::parseOtoIni(raw);
+        QCOMPARE(entries.size(), size_t(2));
+
+        QCOMPARE(entries[0].wavFile, std::string("a.wav"));
+        QCOMPARE(entries[0].alias, std::string("\xE3\x81\x82"));
+        QCOMPARE(entries[0].offsetMs, 10.5);
+        QCOMPARE(entries[0].consonantMs, 45.0);
+        QCOMPARE(entries[0].cutoffMs, -120.0);
+        QCOMPARE(entries[0].preutteranceMs, 35.0);
+        QCOMPARE(entries[0].overlapMs, 12.0);
+
+        // Empty alias falls back to wav stem
+        QCOMPARE(entries[1].wavFile, std::string("i.wav"));
+        QCOMPARE(entries[1].alias, std::string("i"));
+    }
+
+    void testUstParsingAndWritingRoundTrip() {
+        const std::string ust =
+            "[#SETTING]\r\n"
+            "Tempo=140.00\r\n"
+            "ProjectName=TestSong\r\n"
+            "Flags=Y0H0\r\n"
+            "Mode2=True\r\n"
+            "[#0000]\r\n"
+            "Length=480\r\n"
+            "Lyric=R\r\n"
+            "NoteNum=60\r\n"
+            "[#0001]\r\n"
+            "Length=240\r\n"
+            "Lyric=ka\r\n"
+            "NoteNum=64\r\n"
+            "Intensity=120\r\n"
+            "Flags=g-2\r\n"
+            "[#TRACKEND]\r\n";
+
+        const auto proj = utau::core::parseUst(ust);
+        QCOMPARE(proj.tempo, 140.0);
+        QCOMPARE(proj.name, std::string("TestSong"));
+        QCOMPARE(proj.globalFlags, std::string("Y0H0"));
+        QCOMPARE(proj.mode2, true);
+        QCOMPARE(proj.notes.size(), size_t(1));
+        QCOMPARE(proj.notes[0].startTick, 480);
+        QCOMPARE(proj.notes[0].lengthTicks, 240);
+        QCOMPARE(proj.notes[0].lyric, std::string("ka"));
+        QCOMPARE(proj.notes[0].noteNum, 64);
+        QCOMPARE(proj.notes[0].intensity, 120);
+        QCOMPARE(proj.notes[0].flags, std::string("g-2"));
+
+        const std::string serialized = utau::core::serializeUst(proj);
+        const auto roundTrip = utau::core::parseUst(serialized);
+        QCOMPARE(roundTrip.tempo, proj.tempo);
+        QCOMPARE(roundTrip.name, proj.name);
+        QCOMPARE(roundTrip.notes.size(), size_t(1));
+        QCOMPARE(roundTrip.notes[0].startTick, 480);
+        QCOMPARE(roundTrip.notes[0].lengthTicks, 240);
+        QCOMPARE(roundTrip.notes[0].lyric, std::string("ka"));
+        QCOMPARE(roundTrip.notes[0].noteNum, 64);
+    }
+
+    void testWavRoundTrip() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string wavPath = (dir.path() + "/tone.wav").toStdString();
+
+        std::vector<float> samples(4410, 0.0f);
+        for (size_t i = 0; i < samples.size(); ++i) {
+            samples[i] = 0.5f * std::sin(2.0f * 3.1415926f * 440.0f * static_cast<float>(i) / 44100.0f);
+        }
+
+        QVERIFY(utau::core::saveWavFile16(wavPath, 44100, samples));
+
+        utau::core::WavData loaded;
+        QVERIFY(utau::core::loadWavFile(wavPath, loaded));
+        QCOMPARE(loaded.sampleRate, 44100);
+        QCOMPARE(loaded.samples.size(), samples.size());
+        for (size_t i = 0; i < samples.size(); ++i) {
+            QVERIFY(std::abs(loaded.samples[i] - samples[i]) < 0.001f);
+        }
+    }
+
+    void testSynthEngineFallbackAndOtoPsola() {
+        utau::core::Project proj;
+        proj.tempo = 120.0;
+        utau::core::Note n1;
+        n1.id = 1;
+        n1.startTick = 0;
+        n1.lengthTicks = 240;
+        n1.noteNum = 60;
+        n1.lyric = "a";
+        proj.notes.push_back(n1);
+
+        utau::audio::VoicebankCache cache;
+        utau::audio::SynthEngine synth;
+        const auto res = synth.renderProject(proj, cache);
+        QCOMPARE(res.sampleRate, 44100);
+        QVERIFY(res.samples.size() > 10000);
+
+        float peak = 0.0f;
+        for (float s : res.samples) {
+            QVERIFY(s >= -1.0f && s <= 1.0f);
+            peak = std::max(peak, std::abs(s));
+        }
+        QVERIFY(peak > 0.01f);
+
+        // Now test PSOLA with a synthetic 220 Hz voice sample
+        utau::core::WavData wav;
+        wav.sampleRate = 44100;
+        wav.samples.resize(22050);
+        for (size_t i = 0; i < wav.samples.size(); ++i) {
+            wav.samples[i] = 0.4f * std::sin(2.0f * 3.1415926f * 220.0f * static_cast<float>(i) / 44100.0f);
+        }
+        utau::core::OtoEntry oto;
+        oto.wavFile = "a.wav";
+        oto.alias = "a";
+        oto.offsetMs = 20.0;
+        oto.consonantMs = 40.0;
+        oto.cutoffMs = -300.0;
+        oto.preutteranceMs = 20.0;
+        oto.overlapMs = 10.0;
+
+        const auto psolaRes = synth.renderOtoPreview(oto, wav, 69, 400.0);
+        QVERIFY(psolaRes.samples.size() > 8000);
+        float psolaPeak = 0.0f;
+        for (float s : psolaRes.samples) {
+            QVERIFY(s >= -1.0f && s <= 1.0f);
+            psolaPeak = std::max(psolaPeak, std::abs(s));
+        }
+        QVERIFY(psolaPeak > 0.01f);
+    }
+
+    void testPitchCurveFlagsAndOtoSave() {
+        const auto flags = utau::core::parseFlags("g-10B25", "BRE60");
+        QCOMPARE(flags.gender, -10.0);
+        QCOMPARE(flags.breathiness, 60.0);
+
+        // Numeric flag get/set round-trip
+        std::string f = "g-10B25";
+        f = utau::core::setFlagValue(f, 'T', 45);
+        QCOMPARE(utau::core::getFlagValue(f, 'T'), 45.0);
+        QCOMPARE(utau::core::getFlagValue(f, 'g'), -10.0);
+        f = utau::core::setFlagValue(f, 'g', 0);
+        QCOMPARE(utau::core::getFlagValue(f, 'g', 0.0), 0.0);
+
+        utau::core::Note n1;
+        n1.id = 1;
+        n1.startTick = 0;
+        n1.lengthTicks = 480;
+        n1.noteNum = 60;
+        utau::core::Note n2;
+        n2.id = 2;
+        n2.startTick = 480;
+        n2.lengthTicks = 480;
+        n2.noteNum = 72;
+        n2.portamentoMs = 100.0;
+        n2.vibratoLengthPct = 50.0;
+
+        const std::vector<utau::core::Note> notes{n1, n2};
+        // At exact boundary (0.5s at 120 BPM), Mode2 portamento is halfway between 60 and 72 (~66)
+        const double midPitch = utau::core::evaluatePitchAtTime(notes, 1, 0.5, 120.0, true);
+        QVERIFY(midPitch > 64.0 && midPitch < 68.0);
+
+        // Round-trip oto.ini serialization
+        std::vector<utau::core::OtoEntry> entries{
+            {"ka.wav", "ka", 12.5, 45.0, -110.0, 30.0, 10.0}
+        };
+        const std::string serialized = utau::core::serializeOtoIni(entries);
+        const auto reparsed = utau::core::parseOtoIni(serialized);
+        QCOMPARE(reparsed.size(), size_t(1));
+        QCOMPARE(reparsed[0].alias, std::string("ka"));
+        QCOMPARE(reparsed[0].offsetMs, 12.5);
+        QCOMPARE(reparsed[0].cutoffMs, -110.0);
+    }
+
+    void testFullUstMode2EnvelopeAndPrefixMap() {
+        const std::string ust =
+            "[#SETTING]\r\n"
+            "Tempo=120.00\r\n"
+            "Mode2=True\r\n"
+            "[#0000]\r\n"
+            "Length=480\r\n"
+            "Lyric=a\r\n"
+            "NoteNum=60\r\n"
+            "STP=12.5\r\n"
+            "PBS=-30;-100\r\n"
+            "PBW=60,40\r\n"
+            "PBY=20,0\r\n"
+            "PBM=s,r\n"
+            "VBR=50,160,40,20,20,0,0,0\r\n"
+            "Envelope=0,10,30,0,100,90,0,%,0,15,100\r\n"
+            "PBStart=0\r\n"
+            "PitchBend=0,50,100\r\n"
+            "[#TRACKEND]\r\n";
+
+        const auto proj = utau::core::parseUst(ust);
+        QCOMPARE(proj.notes.size(), size_t(1));
+        const auto& n = proj.notes[0];
+        QCOMPARE(n.stpMs, 12.5);
+        QCOMPARE(n.pbsTimeMs, -30.0);
+        QCOMPARE(n.pbsPitchSemis, -10.0);
+        QCOMPARE(n.pitchPoints.size(), size_t(2));
+        QCOMPARE(n.pitchPoints[0].widthMs, 60.0);
+        QCOMPARE(n.pitchPoints[0].pitchOffsetSemis, 2.0);
+        QVERIFY(n.pitchPoints[0].curveType == utau::core::PitchCurveType::Linear);
+        QVERIFY(n.pitchPoints[1].curveType == utau::core::PitchCurveType::R);
+        QCOMPARE(n.vibratoLengthPct, 50.0);
+        QCOMPARE(n.envelope.p2, 10.0);
+        QCOMPARE(n.envelope.v3, 90.0);
+        QCOMPARE(n.pitchBend.size(), size_t(3));
+
+        // Round-trip
+        const auto reparsed = utau::core::parseUst(utau::core::serializeUst(proj));
+        QCOMPARE(reparsed.notes.size(), size_t(1));
+        QCOMPARE(reparsed.notes[0].pitchPoints.size(), size_t(2));
+        QCOMPARE(reparsed.notes[0].stpMs, 12.5);
+
+        // Envelope evaluation
+        QVERIFY(utau::core::evaluateEnvelopeAtTime(n.envelope, 0.010, 0.5) > 0.9);
+
+        // PrefixMap
+        utau::core::PrefixMap pm;
+        pm.parse("C4\t\t_C4\nA#3\tpre_\t_A#3\n");
+        QCOMPARE(utau::core::PrefixMap::noteNameToMidi("C4"), 60);
+        QCOMPARE(utau::core::PrefixMap::noteNameToMidi("A#3"), 58);
+        QCOMPARE(pm.apply("ka", 60), std::string("ka_C4"));
+        QCOMPARE(pm.apply("ka", 58), std::string("pre_ka_A#3"));
+        QCOMPARE(pm.apply("ka", 61), std::string("ka"));
+    }
+
+    void testFrqCodecAndVcvResolution() {
+        // 1. FrqFile generation & round-trip on 220 Hz sine wave
+        utau::core::WavData wav;
+        wav.sampleRate = 44100;
+        wav.samples.resize(8820);
+        for (size_t i = 0; i < wav.samples.size(); ++i) {
+            wav.samples[i] = 0.5f * std::sin(2.0f * 3.1415926f * 220.0f * static_cast<float>(i) / 44100.0f);
+        }
+        const auto frq = utau::core::generateFrq(wav);
+        QVERIFY(frq.averageF0 > 210.0 && frq.averageF0 < 230.0);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string frqPath = (dir.path() + "/a_wav.frq").toStdString();
+        QVERIFY(utau::core::saveFrqFile(frqPath, frq));
+        utau::core::FrqData loadedFrq;
+        QVERIFY(utau::core::loadFrqFile(frqPath, loadedFrq));
+        QCOMPARE(loadedFrq.f0.size(), frq.f0.size());
+        QVERIFY(std::abs(loadedFrq.averageF0 - frq.averageF0) < 0.01);
+
+        // 2. UtauPitchCodec Base64 + #count# RLE round-trip
+        const std::vector<int> cents = {0, 0, 0, 120, -250, -250, 50};
+        const std::string encoded = utau::core::encodeUtauPitchBend(cents);
+        QVERIFY(encoded.find("#3#") != std::string::npos);
+        const auto decoded = utau::core::decodeUtauPitchBend(encoded);
+        QCOMPARE(decoded, cents);
+        QCOMPARE(utau::core::midiToUtauNoteName(60), std::string("C4"));
+        QCOMPARE(utau::core::midiToUtauNoteName(58), std::string("A#3"));
+
+        // 3. VCV / phrase-start alias resolution in VoicebankCache
+        utau::core::Voicebank vb;
+        vb.entries = {
+            {"_a.wav", "- a", 10, 30, -100, 20, 5},
+            {"a_ka.wav", "a ka", 15, 45, -120, 35, 15},
+            {"ka.wav", "ka", 10, 40, -100, 25, 10}
+        };
+        utau::audio::VoicebankCache cache;
+        cache.setVoicebank(vb);
+
+        const auto* startHit = cache.findOto("a", 60, "");
+        QVERIFY(startHit != nullptr);
+        QCOMPARE(startHit->alias, std::string("- a"));
+
+        const auto* vcvHit = cache.findOto("ka", 60, "a");
+        QVERIFY(vcvHit != nullptr);
+        QCOMPARE(vcvHit->alias, std::string("a ka"));
+
+        // 4. BuiltinWavtool crossfade & envelope stitching
+        utau::audio::BuiltinWavtool wt;
+        std::vector<float> mix(4410, 0.0f);
+        size_t prevEnd = 0;
+        utau::audio::WavtoolSegment s1;
+        s1.audio.assign(2205, 0.5f);
+        s1.startSample = 0;
+        s1.durationSec = 0.05;
+        s1.overlapSec = 0.01;
+        wt.appendSegment(mix, prevEnd, 44100, s1);
+        QCOMPARE(prevEnd, size_t(2205));
+
+        utau::audio::WavtoolSegment s2;
+        s2.audio.assign(2205, -0.5f);
+        s2.startSample = 1764; // overlaps by 441 samples (10ms)
+        s2.durationSec = 0.05;
+        s2.overlapSec = 0.01;
+        wt.appendSegment(mix, prevEnd, 44100, s2);
+        QVERIFY(prevEnd >= 3700 && prevEnd <= 3969);
+    }
+
+    void testDemoVoicebankEndToEnd() {
+        const std::string vbDir = "/home/saturno/utau-rt/cantores/demo_vb";
+        const std::string ustPath = "/home/saturno/utau-rt/cantores/demo_song.ust";
+        QVERIFY(QFileInfo::exists(QString::fromStdString(vbDir + "/oto.ini")));
+        QVERIFY(QFileInfo::exists(QString::fromStdString(ustPath)));
+
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(vbDir, vb));
+        QCOMPARE(vb.name, std::string("UTAU-RT Demo CV"));
+        QCOMPARE(vb.entries.size(), size_t(10));
+
+        const auto proj = utau::core::loadUstFile(ustPath);
+        QCOMPARE(proj.notes.size(), size_t(5));
+
+        utau::audio::SynthEngine synth;
+        const auto rendered = synth.renderProject(proj, cache);
+        QCOMPARE(rendered.sampleRate, 44100);
+        QVERIFY(rendered.samples.size() > 44100 * 2);
+
+        float peak = 0.0f;
+        for (float s : rendered.samples) {
+            QVERIFY(s >= -1.0f && s <= 1.0f);
+            peak = std::max(peak, std::abs(s));
+        }
+        QVERIFY(peak > 0.05f);
+
+        // Also verify VIICTOR -basic- STUDIO (UTF-16LE character.txt + Voices/oto.ini + .frq)
+        const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
+        if (QFileInfo::exists(QString::fromStdString(viictorDir + "/character.txt"))) {
+            utau::core::Voicebank vvb;
+            utau::audio::VoicebankCache vcache;
+            QVERIFY(vcache.loadDirectory(viictorDir, vvb));
+            QCOMPARE(vvb.name, std::string("VIICTOR -basic- STUDIO"));
+            QCOMPARE(vvb.author, std::string("Veltos-P"));
+            QCOMPARE(vvb.imagePath, std::string("image.bmp"));
+            QVERIFY(vvb.entries.size() > 50);
+
+            utau::core::Project vproj;
+            vproj.tempo = 120.0;
+            utau::core::Note vn;
+            vn.id = 1;
+            vn.startTick = 0;
+            vn.lengthTicks = 480;
+            vn.noteNum = 60;
+            vn.lyric = "a \xE3\x81\x82"; // "a あ"
+            vproj.notes.push_back(vn);
+
+            const auto vres = synth.renderProject(vproj, vcache);
+            QVERIFY(vres.samples.size() > 20000);
+            float vpeak = 0.0f;
+            for (float s : vres.samples) {
+                QVERIFY(s >= -1.0f && s <= 1.0f);
+                vpeak = std::max(vpeak, std::abs(s));
+            }
+            QVERIFY(vpeak > 0.01f);
+
+            // Verify render cache returns identical samples on second render
+            const auto vresCached = synth.renderProject(vproj, vcache);
+            QCOMPARE(vresCached.samples, vres.samples);
+
+            // Verify Harvest F0 mode also renders cleanly
+            synth.setF0Method(1);
+            synth.clearCache();
+            const auto vresHarvest = synth.renderProject(vproj, vcache);
+            QCOMPARE(vresHarvest.samples.size(), vres.samples.size());
+        }
+
+        // Verify UTF-16LE BOM decoding
+        const std::string utf16le("\xFF\xFE" "n\0a\0m\0e\0=\0V\0I\0I\0", 18);
+        QCOMPARE(utau::core::toUtf8(utf16le), std::string("name=VII"));
+    }
+
+    void testJapaneseRomajiPhonemizerAndCrossfade() {
+        QCOMPARE(utau::core::romajiToHiragana("ka"), std::string("\xE3\x81\x8B"));   // か
+        QCOMPARE(utau::core::romajiToHiragana("shi"), std::string("\xE3\x81\x97"));  // し
+        QCOMPARE(utau::core::romajiToHiragana("tsu"), std::string("\xE3\x81\xA4"));  // つ
+        QCOMPARE(utau::core::romajiToHiragana("kya"), std::string("\xE3\x81\x8D\xE3\x82\x83")); // きゃ
+
+        // Romaji input resolving against a Hiragana VCV voicebank
+        utau::core::Voicebank vb;
+        vb.entries = {
+            {"a.wav", "- \xE3\x81\x82", 10, 40, -100, 20, 10},                 // "- あ"
+            {"ka.wav", "a \xE3\x81\x8B", 10, 40, -100, 20, 10},                // "a か"
+            {"shi.wav", "a \xE3\x81\x97", 10, 40, -100, 20, 10}                // "a し"
+        };
+        utau::audio::VoicebankCache cache;
+        cache.setVoicebank(vb);
+
+        const auto* h1 = cache.findOto("a", 60, "");
+        QVERIFY(h1 != nullptr);
+        QCOMPARE(h1->alias, std::string("- \xE3\x81\x82"));
+
+        const auto* h2 = cache.findOto("ka", 60, "a");
+        QVERIFY(h2 != nullptr);
+        QCOMPARE(h2->alias, std::string("a \xE3\x81\x8B"));
+
+        const auto* h3 = cache.findOto("shi", 60, "ka");
+        QVERIFY(h3 != nullptr);
+        QCOMPARE(h3->alias, std::string("a \xE3\x81\x97"));
+
+        // Verify phase-aligned crossfade continuity between two identical 220 Hz sine segments
+        std::vector<float> sine(2205);
+        for (size_t i = 0; i < sine.size(); ++i) {
+            sine[i] = 0.5f * std::sin(2.0f * 3.1415926f * 220.0f * static_cast<float>(i) / 44100.0f);
+        }
+        utau::audio::BuiltinWavtool wt;
+        std::vector<float> mix;
+        size_t prevEnd = 0;
+        utau::audio::WavtoolSegment s1{sine, 0, 0.05, 0.015, 0.0, 220.0, utau::core::Envelope{}};
+        utau::audio::WavtoolSegment s2{sine, 1543, 0.05, 0.015, 0.0, 220.0, utau::core::Envelope{}};
+        wt.appendSegment(mix, prevEnd, 44100, s1);
+        wt.appendSegment(mix, prevEnd, 44100, s2);
+        QVERIFY(mix.size() > 3000);
+        // Check no sudden sample-to-sample jump/click at the crossfade region
+        float maxStep = 0.0f;
+        for (size_t i = 1543; i < 2200; ++i) {
+            maxStep = std::max(maxStep, std::abs(mix[i] - mix[i - 1]));
+        }
+        QVERIFY(maxStep < 0.05f);
+    }
+
+    void testMultitrackLayersRendering() {
+        utau::core::Project proj;
+        proj.tempo = 120.0;
+
+        utau::core::Track lead;
+        lead.id = 1;
+        lead.name = "Lead";
+        lead.notes.push_back({1, 0, 480, 60, "a", 100, 0, 100, {}});
+
+        utau::core::Track harmony;
+        harmony.id = 2;
+        harmony.name = "Harmony";
+        harmony.notes.push_back({2, 0, 480, 64, "a", 100, 0, 100, {}});
+
+        proj.tracks = {lead, harmony};
+
+        utau::audio::VoicebankCache cache;
+        utau::audio::SynthEngine synth;
+
+        const auto both = synth.renderProject(proj, cache);
+        QVERIFY(both.samples.size() > 20000);
+
+        // Solo lead only -> must differ from both
+        proj.tracks[0].solo = true;
+        const auto soloLead = synth.renderProject(proj, cache);
+        QCOMPARE(soloLead.channels, 2);
+        QCOMPARE(soloLead.samples.size(), both.samples.size());
+        QVERIFY(soloLead.samples != both.samples);
+
+        // Hard left pan on solo lead -> right channel must be silent, left non-silent
+        proj.tracks[0].pan = -1.0;
+        proj.tracks[0].volume = 1.2;
+        const auto panLeft = synth.renderProject(proj, cache);
+        double maxL = 0.0, maxR = 0.0;
+        for (size_t i = 0; i + 1 < panLeft.samples.size(); i += 2) {
+            maxL = std::max(maxL, static_cast<double>(std::abs(panLeft.samples[i])));
+            maxR = std::max(maxR, static_cast<double>(std::abs(panLeft.samples[i + 1])));
+        }
+        QVERIFY(maxL > 0.05);
+        QVERIFY(maxR < 1e-6);
+
+        // Mute all -> empty/silent
+        proj.tracks[0].solo = false;
+        proj.tracks[0].muted = true;
+        proj.tracks[1].muted = true;
+        const auto mutedRes = synth.renderProject(proj, cache);
+        QVERIFY(mutedRes.samples.empty());
+    }
+
+    void testWavtoolPhaseAlignmentAndEnergyPreservation() {
+        constexpr int kSr = 44100;
+        constexpr double kTwoPi = 6.28318530717958647692;
+        utau::audio::BuiltinWavtool wt;
+
+        // 1. Phase-shift sweep (0, 90, 180, 270 deg) on 220 Hz sine wave
+        for (int deg : {0, 90, 180, 270}) {
+            const double phase = static_cast<double>(deg) / 360.0 * kTwoPi;
+            std::vector<float> mix;
+            size_t prevEnd = 0;
+
+            utau::audio::WavtoolSegment s1;
+            s1.audio = makeSine(220.0, 0.100, 0.5f, 0.0, kSr);
+            s1.startSample = 0;
+            s1.durationSec = 0.100;
+            s1.overlapSec = 0.0;
+            s1.targetF0Hz = 220.0;
+            s1.fadeOutTail = false;
+
+            utau::audio::WavtoolSegment s2;
+            s2.audio = makeSine(220.0, 0.100, 0.5f, phase, kSr);
+            s2.startSample = msToSamples(50.0, kSr);
+            s2.durationSec = 0.100;
+            s2.overlapSec = 0.020;
+            s2.targetF0Hz = 220.0;
+            s2.fadeOutTail = true;
+
+            wt.appendSegment(mix, prevEnd, kSr, s1);
+            wt.appendSegment(mix, prevEnd, kSr, s2);
+
+            const float preRms = rmsWindow(mix, msToSamples(35.0, kSr), msToSamples(10.0, kSr));
+            const size_t xfadeStart = msToSamples(50.0, kSr);
+            const size_t xfadeEnd = msToSamples(70.0, kSr);
+            const float maxJump = maxSampleJumpInWindow(mix, xfadeStart - 10, prevEnd);
+            const float minRms = minSlidingRms(mix, xfadeStart, xfadeEnd, msToSamples(10.0, kSr));
+
+            QVERIFY2(maxJump < 0.03f, qPrintable(QString("deg=%1 maxJump=%2").arg(deg).arg(maxJump)));
+            QVERIFY2(minRms >= 0.85f * preRms,
+                     qPrintable(QString("deg=%1 minRms=%2 preRms=%3").arg(deg).arg(minRms).arg(preRms)));
+        }
+
+        // 2. Uncorrelated crossfade energy (220 Hz + 330 Hz)
+        {
+            std::vector<float> mix;
+            size_t prevEnd = 0;
+            utau::audio::WavtoolSegment s1;
+            s1.audio = makeSine(220.0, 0.100, 0.5f, 0.0, kSr);
+            s1.startSample = 0;
+            s1.durationSec = 0.100;
+            s1.overlapSec = 0.0;
+            s1.targetF0Hz = 220.0;
+            s1.fadeOutTail = false;
+
+            utau::audio::WavtoolSegment s2;
+            s2.audio = makeSine(330.0, 0.100, 0.5f, 0.0, kSr);
+            s2.startSample = msToSamples(50.0, kSr);
+            s2.durationSec = 0.100;
+            s2.overlapSec = 0.025;
+            s2.targetF0Hz = 330.0;
+            s2.fadeOutTail = true;
+
+            wt.appendSegment(mix, prevEnd, kSr, s1);
+            wt.appendSegment(mix, prevEnd, kSr, s2);
+
+            const float preRms = rmsWindow(mix, msToSamples(35.0, kSr), msToSamples(10.0, kSr));
+            const float postRms = rmsWindow(mix, msToSamples(85.0, kSr), msToSamples(10.0, kSr));
+            const float minXfadeRms = minSlidingRms(mix, msToSamples(50.0, kSr),
+                                                    msToSamples(75.0, kSr), msToSamples(10.0, kSr));
+            QVERIFY(minXfadeRms >= 0.80f * std::min(preRms, postRms));
+        }
+
+        // 3. Un-trimmed previous segment overwrite (no double-addition or jump at 65ms)
+        {
+            std::vector<float> mix;
+            size_t prevEnd = 0;
+            utau::audio::WavtoolSegment s1;
+            s1.audio = makeSine(220.0, 0.100, 0.5f, 0.0, kSr);
+            s1.startSample = 0;
+            s1.durationSec = 0.100;
+            s1.overlapSec = 0.0;
+            s1.targetF0Hz = 220.0;
+            s1.fadeOutTail = true;
+
+            utau::audio::WavtoolSegment s2;
+            s2.audio = makeSine(220.0, 0.100, 0.5f, 0.0, kSr);
+            s2.startSample = msToSamples(50.0, kSr);
+            s2.durationSec = 0.100;
+            s2.overlapSec = 0.015;
+            s2.targetF0Hz = 220.0;
+            s2.fadeOutTail = true;
+
+            wt.appendSegment(mix, prevEnd, kSr, s1);
+            wt.appendSegment(mix, prevEnd, kSr, s2);
+
+            const size_t wStart = msToSamples(45.0, kSr);
+            const size_t wEnd = msToSamples(85.0, kSr);
+            QVERIFY(maxSampleJumpInWindow(mix, wStart, wEnd) < 0.03f);
+            float peak = 0.0f;
+            for (size_t i = wStart; i < wEnd; ++i) {
+                peak = std::max(peak, std::abs(mix[i]));
+            }
+            QVERIFY(peak <= 0.60f);
+        }
+
+        // 4. targetSamples and fadeOutTail contract even with headSkip > 0
+        {
+            std::vector<float> mix;
+            size_t prevEnd = 0;
+            utau::audio::WavtoolSegment s1;
+            s1.audio = makeSine(220.0, 0.100, 0.5f, 0.0, kSr);
+            s1.startSample = 0;
+            s1.durationSec = 0.100;
+            s1.overlapSec = 0.0;
+            s1.targetF0Hz = 220.0;
+            s1.fadeOutTail = false;
+
+            const size_t targetLen = msToSamples(50.0, kSr);
+            utau::audio::WavtoolSegment s2;
+            s2.audio = makeSine(220.0, 0.100, 0.5f, kTwoPi * 0.25, kSr);
+            s2.startSample = msToSamples(50.0, kSr);
+            s2.durationSec = 0.050;
+            s2.overlapSec = 0.020;
+            s2.targetF0Hz = 220.0;
+            s2.targetSamples = targetLen;
+            s2.fadeOutTail = true;
+
+            wt.appendSegment(mix, prevEnd, kSr, s1);
+            wt.appendSegment(mix, prevEnd, kSr, s2);
+
+            QCOMPARE(prevEnd, s2.startSample + targetLen);
+            QVERIFY(std::abs(mix[prevEnd - 1]) < 0.02f);
+
+            // fadeOutTail = false leaves end unfaded on a cosine wave ending at peak
+            std::vector<float> rawMix;
+            size_t rawEnd = 0;
+            utau::audio::WavtoolSegment rawSeg;
+            rawSeg.audio = makeSine(220.0, 0.050, 0.5f, kTwoPi * 0.25, kSr);
+            rawSeg.startSample = 0;
+            rawSeg.durationSec = 0.050;
+            rawSeg.overlapSec = 0.0;
+            rawSeg.fadeOutTail = false;
+            wt.appendSegment(rawMix, rawEnd, kSr, rawSeg);
+            QVERIFY(std::abs(rawMix[rawEnd - 1]) > 0.30f);
+        }
+    }
+
+    void testDemoVbTransitionsAndNoTruncation() {
+        const std::string vbDir = "/home/saturno/utau-rt/cantores/demo_vb";
+        const std::string ustPath = "/home/saturno/utau-rt/cantores/demo_song.ust";
+        QVERIFY(QFileInfo::exists(QString::fromStdString(vbDir + "/oto.ini")));
+        QVERIFY(QFileInfo::exists(QString::fromStdString(ustPath)));
+
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(vbDir, vb));
+        utau::audio::SynthEngine synth;
+
+        // Case A: demo_song.ust (ka -> ki -> ku -> ke -> ko)
+        {
+            const auto proj = utau::core::loadUstFile(ustPath);
+            const auto res = synth.renderProject(proj, cache);
+            QCOMPARE(res.sampleRate, 44100);
+
+            const size_t endIdx = activeEndSample(res.samples);
+            QVERIFY(endIdx >= msToSamples(2950.0));
+            QVERIFY(std::abs(res.samples[endIdx]) < 0.02f);
+
+            for (double centerMs : {470.0, 970.0, 1470.0, 1970.0}) {
+                // Crossfade window + exact crossfade-end boundary (avoiding +1ms..+10ms /k/ burst inside ki/ku/ke/ko)
+                const size_t wStart = msToSamples(centerMs - 10.0);
+                const size_t wEnd = msToSamples(centerMs + 0.5);
+                const float jump = maxSampleJumpInWindow(res.samples, wStart, wEnd);
+                QVERIFY2(jump < 0.12f,
+                         qPrintable(QString("demo_song center=%1ms jump=%2").arg(centerMs).arg(jump)));
+
+                // Verify no double-addition energy spike in [xfadeEnd, nominalEnd]
+                const size_t preStart = msToSamples(centerMs - 55.0);
+                const size_t postStart = msToSamples(centerMs + 40.0);
+                const float preRms = rmsWindow(res.samples, preStart, msToSamples(30.0));
+                const float postRms = rmsWindow(res.samples, postStart, msToSamples(30.0));
+                const float tailRms = rmsWindow(res.samples, msToSamples(centerMs), msToSamples(30.0));
+                QVERIFY2(tailRms <= 1.35f * std::max(preRms, postRms),
+                         qPrintable(QString("demo_song center=%1ms tailRms=%2 pre=%3 post=%4")
+                                        .arg(centerMs).arg(tailRms).arg(preRms).arg(postRms)));
+            }
+        }
+
+        // Case B: Sustained vowel transition a -> i -> u -> e -> o + pitch jump C4 -> G4 -> C4
+        {
+            const auto proj = makeSequenceProject(120.0, 480, {
+                {"a", 60}, {"i", 67}, {"u", 60}, {"e", 67}, {"o", 60}
+            });
+            const auto res = synth.renderProject(proj, cache);
+            QVERIFY(activeEndSample(res.samples) >= msToSamples(2450.0));
+
+            for (int k = 1; k <= 4; ++k) {
+                const double xfadeStartMs = k * 500.0 - 20.0;
+                const double nominalEndMs = k * 500.0;
+                const float jump = maxSampleJumpInWindow(
+                    res.samples, msToSamples(xfadeStartMs - 5.0), msToSamples(nominalEndMs + 5.0));
+                QVERIFY2(jump < 0.12f, qPrintable(QString("vowel k=%1 jump=%2").arg(k).arg(jump)));
+
+                const float preRms = rmsWindow(res.samples, msToSamples(xfadeStartMs - 30.0), msToSamples(25.0));
+                const float postRms = rmsWindow(res.samples, msToSamples(nominalEndMs + 10.0), msToSamples(25.0));
+                const float minXfadeRms = minSlidingRms(
+                    res.samples, msToSamples(xfadeStartMs), msToSamples(xfadeStartMs + 10.0), msToSamples(5.0));
+                QVERIFY2(minXfadeRms >= 0.40f * std::min(preRms, postRms),
+                         qPrintable(QString("vowel k=%1 minXfade=%2 pre=%3 post=%4")
+                                        .arg(k).arg(minXfadeRms).arg(preRms).arg(postRms)));
+            }
+        }
+
+        // Case C: overlap > preutterance truncation check (pre=10ms, ovl=45ms)
+        {
+            auto proj = makeSequenceProject(120.0, 480, {{"a", 60}, {"i", 60}});
+            proj.notes[1].preUtteranceOverrideMs = 10.0;
+            proj.notes[1].voiceOverlapOverrideMs = 45.0;
+
+            const auto res = synth.renderProject(proj, cache);
+            QVERIFY(activeEndSample(res.samples) >= msToSamples(980.0));
+            // Note 1 must sustain past 500ms through the full 45ms crossfade (535ms)
+            QVERIFY(rmsWindow(res.samples, msToSamples(500.0), msToSamples(35.0)) > 0.02f);
+            QVERIFY(rmsWindow(res.samples, msToSamples(850.0), msToSamples(100.0)) > 0.02f);
+            const float jump = maxSampleJumpInWindow(res.samples, msToSamples(490.0), msToSamples(545.0));
+            QVERIFY2(jump < 0.10f, qPrintable(QString("ovl>pre jump=%1").arg(jump)));
+        }
+    }
+
+    void testViictorVcvAndConsonantTransitions() {
+        const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
+        QVERIFY(QFileInfo::exists(QString::fromStdString(viictorDir + "/character.txt")));
+
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(viictorDir, vb));
+        utau::audio::SynthEngine synth;
+
+        // Case A: teste.ust (- あ -> a い -> i あ -> a う -> u ん)
+        {
+            const std::string testePath = "/home/saturno/utau-rt/teste.ust";
+            QVERIFY(QFileInfo::exists(QString::fromStdString(testePath)));
+            const auto proj = utau::core::loadUstFile(testePath);
+            const auto res = synth.renderProject(proj, cache);
+
+            QVERIFY(activeEndSample(res.samples) >= msToSamples(2450.0));
+            struct Win { double xStartMs; double xEndMs; };
+            const std::vector<Win> windows = {
+                {250.0, 369.0}, {750.0, 870.0}, {1250.0, 1366.0}, {1870.0, 1941.0}
+            };
+            for (size_t idx = 0; idx < windows.size(); ++idx) {
+                const auto& w = windows[idx];
+                const float jump = maxSampleJumpInWindow(
+                    res.samples, msToSamples(w.xStartMs - 10.0), msToSamples(w.xEndMs + 10.0));
+                QVERIFY2(jump < 0.15f,
+                         qPrintable(QString("teste.ust win=%1 jump=%2").arg(idx).arg(jump)));
+
+                const float preRms = rmsWindow(res.samples, msToSamples(w.xStartMs - 40.0), msToSamples(30.0));
+                const float postRms = rmsWindow(res.samples, msToSamples(w.xEndMs + 20.0), msToSamples(30.0));
+                const float minXfadeRms = minSlidingRms(
+                    res.samples, msToSamples(w.xStartMs), msToSamples(w.xEndMs), msToSamples(15.0));
+                QVERIFY2(minXfadeRms >= 0.35f * std::min(preRms, postRms),
+                         qPrintable(QString("teste.ust win=%1 minXfade=%2 pre=%3 post=%4")
+                                        .arg(idx).arg(minXfadeRms).arg(preRms).arg(postRms)));
+            }
+        }
+
+        // Case B: project.ust (mixed VCV + CV: R, - あ, a い, i あ, e, o)
+        {
+            const std::string projPath = "/home/saturno/utau-rt/project.ust";
+            QVERIFY(QFileInfo::exists(QString::fromStdString(projPath)));
+            const auto proj = utau::core::loadUstFile(projPath);
+            const auto res = synth.renderProject(proj, cache);
+
+            QVERIFY(activeEndSample(res.samples) >= msToSamples(2950.0));
+            for (const auto& [sMs, eMs] : std::vector<std::pair<double, double>>{
+                     {745.0, 765.0}, {859.0, 879.0}, {1240.0, 1380.0}, {1750.0, 2010.0}, {2250.0, 2510.0}}) {
+                const float jump = maxSampleJumpInWindow(res.samples, msToSamples(sMs), msToSamples(eMs));
+                QVERIFY2(jump < 0.15f,
+                         qPrintable(QString("project.ust [%1,%2] jump=%3").arg(sMs).arg(eMs).arg(jump)));
+            }
+        }
+
+        // Case C: Short-note VCV triggering stpExtraMs (240 ticks = 250ms per note)
+        {
+            const auto proj = makeSequenceProject(120.0, 240, {
+                {"- あ", 60}, {"a い", 62}, {"i あ", 64}, {"a う", 65}
+            });
+            const auto res = synth.renderProject(proj, cache);
+            QVERIFY(activeEndSample(res.samples) >= msToSamples(950.0));
+
+            for (int k = 0; k < 4; ++k) {
+                const float noteRms = rmsWindow(res.samples, msToSamples(k * 250.0 + 40.0), msToSamples(150.0));
+                QVERIFY2(noteRms > 0.02f, qPrintable(QString("short VCV note=%1 rms=%2").arg(k).arg(noteRms)));
+            }
+            for (const auto& [sMs, eMs] : std::vector<std::pair<double, double>>{
+                     {120.0, 130.0}, {179.0, 190.0},
+                     {370.0, 380.0}, {429.0, 441.0},
+                     {620.0, 630.0}, {677.0, 688.0}}) {
+                const float jump = maxSampleJumpInWindow(res.samples, msToSamples(sMs), msToSamples(eMs));
+                QVERIFY2(jump < 0.15f,
+                         qPrintable(QString("short VCV [%1,%2] jump=%3").arg(sMs).arg(eMs).arg(jump)));
+            }
+        }
+
+        // Case D: Plosive zero-overlap & negative-overlap CV transitions
+        for (const auto& seq : std::vector<std::vector<std::pair<std::string, int>>>{
+                 {{"a", 60}, {"pa", 62}, {"pe", 64}, {"pi", 65}},
+                 {{"a", 60}, {"ra", 62}, {"re", 64}, {"ri", 65}}}) {
+            const auto proj = makeSequenceProject(120.0, 480, seq);
+            const auto res = synth.renderProject(proj, cache);
+            QVERIFY(activeEndSample(res.samples) >= msToSamples(1950.0));
+            for (int k = 0; k < 4; ++k) {
+                const float noteRms = rmsWindow(res.samples, msToSamples(k * 500.0 + 50.0), msToSamples(300.0));
+                QVERIFY2(noteRms > 0.02f,
+                         qPrintable(QString("CV seq=%1 note=%2 rms=%3")
+                                        .arg(QString::fromStdString(seq[1].first)).arg(k).arg(noteRms)));
+            }
+            for (int k = 1; k < 4; ++k) {
+                const double boundaryMs = k * 500.0;
+                const float jump = maxSampleJumpInWindow(
+                    res.samples, msToSamples(boundaryMs - 150.0), msToSamples(boundaryMs + 40.0));
+                QVERIFY2(jump < 0.15f,
+                         qPrintable(QString("CV seq=%1 boundary=%2 jump=%3")
+                                        .arg(QString::fromStdString(seq[1].first)).arg(k).arg(jump)));
+            }
+        }
+    }
+
+    void testResamplerStpAndFallbackPsola() {
+        // 1. TainahResampler with stpMs = 0, 100, 200 on VIICTOR "a う"
+        const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
+        QVERIFY(QFileInfo::exists(QString::fromStdString(viictorDir + "/character.txt")));
+
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(viictorDir, vb));
+
+        const auto* oto = cache.findOto("a う", 65, "");
+        QVERIFY(oto != nullptr);
+        const auto wav = cache.getWav(oto->wavFile);
+        QVERIFY(wav != nullptr);
+        const auto frq = cache.getFrq(oto->wavFile, *wav);
+
+        utau::audio::TainahResampler tainah;
+        for (double stp : {0.0, 100.0, 200.0}) {
+            utau::audio::ResampleRequest req;
+            req.wavPath = cache.resolveWavPath(oto->wavFile);
+            req.wav = wav;
+            req.frq = frq;
+            req.oto = *oto;
+            req.targetNoteNum = 65;
+            req.durationMs = 600.0;
+            req.stpMs = stp;
+            req.outSampleRate = 44100;
+
+            const auto out = tainah.resample(req);
+            QCOMPARE(out.size(), size_t(26460));
+            float peak = 0.0f;
+            for (float s : out) {
+                QVERIFY(std::isfinite(s));
+                peak = std::max(peak, std::abs(s));
+            }
+            QVERIFY2(peak > 0.05f, qPrintable(QString("Tainah stp=%1 peak=%2").arg(stp).arg(peak)));
+        }
+
+        // 2. BuiltinResampler (TD-PSOLA) pitching +12 and -12 semitones
+        auto synthWav = std::make_shared<utau::core::WavData>();
+        synthWav->sampleRate = 44100;
+        synthWav->samples = makeSine(220.0, 0.500, 0.4f, 0.0, 44100);
+        auto synthFrq = std::make_shared<utau::core::FrqData>(utau::core::generateFrq(*synthWav));
+
+        utau::core::OtoEntry synthOto;
+        synthOto.wavFile = "a.wav";
+        synthOto.alias = "a";
+        synthOto.offsetMs = 20.0;
+        synthOto.consonantMs = 60.0;
+        synthOto.cutoffMs = -350.0;
+        synthOto.preutteranceMs = 20.0;
+        synthOto.overlapMs = 10.0;
+
+        utau::audio::BuiltinResampler psola;
+        for (int targetNote : {69, 45}) { // +12 and -12 semitones from 220 Hz (MIDI 57)
+            utau::audio::ResampleRequest req;
+            req.wav = synthWav;
+            req.frq = synthFrq;
+            req.oto = synthOto;
+            req.targetNoteNum = targetNote;
+            req.durationMs = 400.0;
+            req.outSampleRate = 44100;
+
+            const auto out = psola.resample(req);
+            QVERIFY(out.size() > 15000);
+            float peak = 0.0f;
+            for (float s : out) {
+                QVERIFY(std::isfinite(s));
+                peak = std::max(peak, std::abs(s));
+            }
+            const float minVowelRms = minSlidingRms(
+                out, msToSamples(80.0), msToSamples(350.0), msToSamples(15.0));
+            const float maxJump = maxSampleJumpInWindow(out, 0, out.size());
+            QVERIFY2(peak < 0.95f, qPrintable(QString("PSOLA note=%1 peak=%2").arg(targetNote).arg(peak)));
+            QVERIFY2(minVowelRms > 0.05f,
+                     qPrintable(QString("PSOLA note=%1 minVowelRms=%2").arg(targetNote).arg(minVowelRms)));
+            QVERIFY2(maxJump < 0.25f, qPrintable(QString("PSOLA note=%1 maxJump=%2").arg(targetNote).arg(maxJump)));
+        }
+    }
+
+    void testLegacyUtauPluginPrefixMapAndCharacterProfile() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString root = dir.path();
+
+        // 1. Plugin discovery & #SETTING/#PREV/#0000/#NEXT/#INSERT/#DELETE roundtrip
+        const QString plugDir = root + "/plugins/my_plug";
+        QVERIFY(QDir().mkpath(plugDir));
+        {
+            QFile pf(plugDir + "/plugin.txt");
+            QVERIFY(pf.open(QIODevice::WriteOnly));
+            pf.write("name=Test Plugin\nexecute=run.py\nustversion=1.2\n");
+        }
+        const auto discovered = utau::core::discoverUtauPlugins({(root + "/plugins").toStdString()});
+        QCOMPARE(discovered.size(), size_t{1});
+        QCOMPARE(discovered[0].name, std::string("Test Plugin"));
+
+        utau::core::Project proj;
+        proj.tempo = 135.0;
+        std::vector<utau::core::Note> notes = {
+            {1, 0, 480, 60, "a", 100, 0, 100, {}},
+            {2, 480, 480, 62, "i", 100, 0, 100, {}},
+            {3, 960, 480, 64, "u", 100, 0, 100, {}},
+            {4, 1440, 480, 65, "e", 100, 0, 100, {}},
+        };
+        const QString tmpUst = root + "/plugin_tmp.ust";
+        QVERIFY(utau::core::writePluginTempUst(
+            tmpUst.toStdString(), proj, notes, {1, 2}, root.toStdString(), root.toStdString(), "1.2"));
+        {
+            QFile rf(tmpUst);
+            QVERIFY(rf.open(QIODevice::ReadOnly));
+            const QByteArray bytes = rf.readAll();
+            QVERIFY(bytes.contains("[#SETTING]"));
+            QVERIFY(bytes.contains("[#PREV]"));
+            QVERIFY(bytes.contains("[#0000]"));
+            QVERIFY(bytes.contains("[#0001]"));
+            QVERIFY(bytes.contains("[#NEXT]"));
+        }
+        // Simulate plugin output: modify #0000 lyric, delete #0001, insert new note
+        {
+            QFile wf(tmpUst);
+            QVERIFY(wf.open(QIODevice::WriteOnly));
+            wf.write(
+                "[#0000]\nLength=240\nLyric=ka\nNoteNum=67\n"
+                "[#0001]\n[#DELETE]\n"
+                "[#INSERT]\nLength=240\nLyric=ki\nNoteNum=69\n");
+        }
+        QVERIFY(utau::core::applyPluginTempUst(tmpUst.toStdString(), notes, {1, 2}));
+        QCOMPARE(notes.size(), size_t{4}); // 1 kept + (1 modified + 1 deleted + 1 inserted) + 1 tail
+        QCOMPARE(notes[1].lyric, std::string("ka"));
+        QCOMPARE(notes[1].noteNum, 67);
+        QCOMPARE(notes[2].lyric, std::string("ki"));
+        QCOMPARE(notes[2].startTick, 720);
+        QCOMPARE(notes[3].startTick, 960);
+
+        // 2. PrefixMap roundtrip + AutoVCV toggle
+        utau::core::PrefixMap pm;
+        pm.setEntry(60, {"", "_C4"});
+        QCOMPARE(utau::core::PrefixMap::midiToNoteName(60), std::string("C4"));
+        const QString pmPath = root + "/prefix.map";
+        QVERIFY(pm.saveToFile(pmPath.toStdString()));
+        utau::core::PrefixMap pm2;
+        QVERIFY(pm2.loadFromFile(pmPath.toStdString()));
+        QCOMPARE(pm2.apply("a", 60), std::string("a_C4"));
+
+        // 3. character.txt (web + Japanese keys) & readme.txt loading
+        const QString vbDir = root + "/vb";
+        QVERIFY(QDir().mkpath(vbDir));
+        {
+            std::vector<float> wav(4410, 0.1f);
+            QVERIFY(utau::core::saveWavFile16((vbDir + "/a.wav").toStdString(), 44100, wav));
+            QFile oto(vbDir + "/oto.ini");
+            QVERIFY(oto.open(QIODevice::WriteOnly));
+            oto.write("a.wav=a,10,50,-200,20,10\n");
+            QFile ch(vbDir + "/character.txt");
+            QVERIFY(ch.open(QIODevice::WriteOnly));
+            ch.write("name=TestUTA\nauthor=Tester\nweb=https://example.org\n");
+            QFile rm(vbDir + "/readme.txt");
+            QVERIFY(rm.open(QIODevice::WriteOnly));
+            rm.write("Voicebank readme test.");
+        }
+        utau::audio::VoicebankCache cache;
+        utau::core::Voicebank vb;
+        QVERIFY(cache.loadDirectory(vbDir.toStdString(), vb));
+        QCOMPARE(vb.name, std::string("TestUTA"));
+        QCOMPARE(vb.author, std::string("Tester"));
+        QCOMPARE(vb.web, std::string("https://example.org"));
+        QCOMPARE(vb.readmeText, std::string("Voicebank readme test."));
+        cache.setAutoVcv(false);
+        QVERIFY(!cache.autoVcv());
+        QVERIFY(cache.findOto("a", 60) != nullptr);
+    }
+
+    void testStreamingRenderMatchesBatchAndCancels() {
+        utau::core::Project proj;
+        proj.tempo = 120.0;
+        utau::core::Track tr;
+        tr.id = 1;
+        tr.name = "Layer 1";
+        tr.volume = 0.85;
+        tr.pan = -0.25;
+        tr.notes = {
+            {1, 0, 480, 60, "a", 100, 0, 100, {}},
+            {2, 480, 480, 62, "i", 100, 0, 100, {}},
+            {3, 960, 480, 64, "u", 100, 0, 100, {}},
+        };
+        proj.tracks.push_back(tr);
+
+        utau::audio::VoicebankCache cache;
+        utau::audio::SynthEngine synth;
+
+        const auto batch = synth.renderProject(proj, cache, 0);
+        QCOMPARE(batch.channels, 2);
+
+        std::vector<float> streamed;
+        int chunkCount = 0;
+        std::atomic<bool> cancel{false};
+        QVERIFY(synth.renderProjectStreaming(
+            proj, cache, 0, cancel,
+            [&](std::vector<float>&& chunk) {
+                ++chunkCount;
+                streamed.insert(streamed.end(), chunk.begin(), chunk.end());
+            }));
+        QVERIFY(chunkCount >= 2);
+        QCOMPARE(streamed.size(), batch.samples.size());
+        for (size_t i = 0; i < streamed.size(); ++i) {
+            QVERIFY(std::abs(streamed[i] - batch.samples[i]) < 1e-5f);
+        }
+
+        // Pre-cancelled stream should exit early and return false
+        cancel.store(true);
+        int cancelledChunks = 0;
+        QVERIFY(!synth.renderProjectStreaming(
+            proj, cache, 0, cancel,
+            [&](std::vector<float>&&) { ++cancelledChunks; }));
+        QCOMPARE(cancelledChunks, 0);
+    }
+};
+
+QTEST_MAIN(CoreTests)
+#include "CoreTests.moc"

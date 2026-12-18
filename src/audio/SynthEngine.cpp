@@ -1,0 +1,700 @@
+#include "audio/SynthEngine.hpp"
+#include "core/PitchCurve.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <sstream>
+
+namespace utau::audio {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+double midiToFreq(double noteNum) {
+    return 440.0 * std::pow(2.0, (noteNum - 69.0) / 12.0);
+}
+
+double ticksToSeconds(int ticks, double tempo) {
+    const double beats = static_cast<double>(ticks) / static_cast<double>(core::kTicksPerBeat);
+    return beats * (60.0 / std::max(20.0, tempo));
+}
+
+float nextNoise(uint32_t& state) {
+    state = state * 1664525u + 1013904223u;
+    return (static_cast<float>(state >> 8) / 8388608.0f) - 1.0f;
+}
+
+struct FormantSet {
+    double f1, f2, f3;
+};
+
+FormantSet formantsForLyric(const std::string& lyric) {
+    if (lyric.find('i') != std::string::npos || lyric.find("い") != std::string::npos) {
+        return {280.0, 2250.0, 2900.0};
+    }
+    if (lyric.find('u') != std::string::npos || lyric.find("う") != std::string::npos) {
+        return {320.0, 880.0, 2250.0};
+    }
+    if (lyric.find('e') != std::string::npos || lyric.find("え") != std::string::npos) {
+        return {500.0, 1850.0, 2550.0};
+    }
+    if (lyric.find('o') != std::string::npos || lyric.find("お") != std::string::npos) {
+        return {480.0, 820.0, 2400.0};
+    }
+    return {730.0, 1180.0, 2550.0};
+}
+
+struct Resonator {
+    double a1 = 0.0, a2 = 0.0, b0 = 0.0;
+    double y1 = 0.0, y2 = 0.0;
+
+    void configure(double freqHz, double bandwidthHz, int sampleRate) {
+        const double r = std::exp(-kPi * bandwidthHz / sampleRate);
+        const double w = 2.0 * kPi * std::clamp(freqHz, 60.0, sampleRate * 0.45) / sampleRate;
+        a1 = -2.0 * r * std::cos(w);
+        a2 = r * r;
+        b0 = 1.0 - r;
+    }
+
+    double process(double x) {
+        const double y = b0 * x - a1 * y1 - a2 * y2;
+        y2 = y1;
+        y1 = y;
+        return y;
+    }
+};
+
+std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes, size_t noteIndex,
+                                      double durationSec, double tempo, bool mode2,
+                                      const core::ParsedFlags& flags, int sampleRate) {
+    const core::Note& note = sortedNotes[noteIndex];
+    const double noteTempo = note.tempoOverride.value_or(tempo);
+    const double noteStartSec = ticksToSeconds(note.startTick, noteTempo);
+    const size_t numSamples = static_cast<size_t>(std::max(1.0, durationSec * sampleRate));
+    std::vector<float> out(numSamples, 0.0f);
+
+    const FormantSet fmt = formantsForLyric(note.lyric);
+    const double formantScale = std::pow(2.0, -flags.gender / 60.0);
+    Resonator r1, r2, r3;
+    r1.configure(fmt.f1 * formantScale, 70.0, sampleRate);
+    r2.configure(fmt.f2 * formantScale, 100.0, sampleRate);
+    r3.configure(fmt.f3 * formantScale, 140.0, sampleRate);
+
+    const double gain = std::clamp(note.intensity / 100.0, 0.0, 2.0) * 0.28;
+    const double breathMix = std::clamp(flags.breathiness / 100.0, 0.0, 1.0) * 0.35;
+
+    double phase = 0.0;
+    uint32_t rng = 0x12345678u + static_cast<uint32_t>(note.id);
+    for (size_t i = 0; i < numSamples; ++i) {
+        const double localSec = static_cast<double>(i) / sampleRate;
+        const double absTimeSec = noteStartSec + localSec;
+        const double midiPitch = core::evaluatePitchAtTime(sortedNotes, noteIndex, absTimeSec, tempo, mode2);
+        const double freq = midiToFreq(midiPitch);
+
+        phase += freq / sampleRate;
+        if (phase >= 1.0) phase -= 1.0;
+
+        const double glottal = (1.0 - 2.0 * phase) * 0.6 + std::sin(2.0 * kPi * phase) * 0.4;
+        const double excited = glottal * (1.0 - breathMix) + nextNoise(rng) * breathMix;
+        const double s = r1.process(excited) * 0.60 + r2.process(excited) * 0.30 + r3.process(excited) * 0.12;
+        const double env = core::evaluateEnvelopeAtTime(note.envelope, localSec, durationSec);
+        out[i] = static_cast<float>(std::clamp(s * gain * env, -0.95, 0.95));
+    }
+    return out;
+}
+
+std::vector<int> buildPitchCurveCents(const std::vector<core::Note>& sortedNotes, size_t noteIndex,
+                                      double startSec, double durationSec, double tempo, bool mode2) {
+    const core::Note& note = sortedNotes[noteIndex];
+    const size_t steps = static_cast<size_t>(std::max(1.0, std::ceil((durationSec * 1000.0) / 5.0)));
+    std::vector<int> curve(steps, 0);
+    for (size_t i = 0; i < steps; ++i) {
+        const double tSec = startSec + static_cast<double>(i) * 0.005;
+        const double pitch = core::evaluatePitchAtTime(sortedNotes, noteIndex, tSec, tempo, mode2);
+        curve[i] = static_cast<int>(std::round((pitch - note.noteNum) * 100.0));
+    }
+    return curve;
+}
+
+void applyEdgeFades(std::vector<float>& samples, int sampleRate, double fadeMs = 3.0) {
+    if (samples.size() <= 64 || sampleRate <= 0) return;
+    const size_t fadeSamples = std::min(
+        samples.size() / 4,
+        static_cast<size_t>(std::max<int64_t>(1, std::llround((fadeMs / 1000.0) * sampleRate))));
+    for (size_t i = 0; i < fadeSamples; ++i) {
+        const float g = static_cast<float>(i) / static_cast<float>(fadeSamples);
+        samples[i] *= g;
+        samples[samples.size() - 1 - i] *= g;
+    }
+}
+
+std::string makeCacheKey(const std::string& resamplerName, const ResampleRequest& req) {
+    uint64_t pitchHash = 14695981039346656037ULL;
+    for (int c : req.pitchCurveCents) {
+        pitchHash ^= static_cast<uint64_t>(c + 4096);
+        pitchHash *= 1099511628211ULL;
+    }
+    std::ostringstream os;
+    os << resamplerName << "|" << req.wavPath << "|" << req.oto.alias << "|"
+       << req.oto.offsetMs << "|" << req.oto.consonantMs << "|" << req.oto.cutoffMs << "|"
+       << req.targetNoteNum << "|" << req.outSampleRate << "|"
+       << static_cast<int64_t>(std::llround(req.durationMs * 10.0)) << "|"
+       << static_cast<int>(std::round(req.tempo * 10.0)) << "|"
+       << req.velocity << "|" << req.intensity << "|" << req.modulation << "|"
+       << req.flags << "|" << req.stpMs << "|" << req.f0Method << "|" << pitchHash;
+    return os.str();
+}
+
+} // namespace
+
+SynthEngine::SynthEngine()
+    : m_resampler(std::make_shared<TainahResampler>()),
+      m_wavtool(std::make_shared<BuiltinWavtool>()) {}
+
+void SynthEngine::setResampler(std::shared_ptr<IResampler> resampler) {
+    m_resampler = resampler ? std::move(resampler) : std::make_shared<TainahResampler>();
+    clearCache();
+}
+
+std::string SynthEngine::resamplerName() const {
+    return m_resampler ? m_resampler->name() : "None";
+}
+
+void SynthEngine::setWavtool(std::shared_ptr<IWavtool> wavtool) {
+    m_wavtool = wavtool ? std::move(wavtool) : std::make_shared<BuiltinWavtool>();
+}
+
+std::string SynthEngine::wavtoolName() const {
+    return m_wavtool ? m_wavtool->name() : "None";
+}
+
+void SynthEngine::clearCache() {
+    std::lock_guard<std::mutex> lock(m_cacheMutex);
+    m_noteCache.clear();
+    m_noteCacheOrder.clear();
+}
+
+RenderResult SynthEngine::renderProject(const core::Project& project, VoicebankCache& cache, int startTick) const {
+    if (project.tracks.empty()) {
+        return renderTrack(project, project.notes, project.globalFlags, cache, startTick);
+    }
+
+    RenderResult master;
+    master.sampleRate = kDefaultSampleRate;
+    master.channels = 2;
+
+    bool anySolo = false;
+    for (const auto& t : project.tracks) {
+        if (t.solo) {
+            anySolo = true;
+            break;
+        }
+    }
+
+    for (const auto& t : project.tracks) {
+        if (t.muted || (anySolo && !t.solo) || t.notes.empty()) continue;
+        const std::string flags = t.globalFlags.empty() ? project.globalFlags : t.globalFlags;
+        const RenderResult sub = renderTrack(project, t.notes, flags, cache, startTick);
+        if (sub.samples.size() * 2 > master.samples.size()) {
+            master.samples.resize(sub.samples.size() * 2, 0.0f);
+        }
+        const float vol = static_cast<float>(std::clamp(t.volume, 0.0, 2.0));
+        const double pan = std::clamp(t.pan, -1.0, 1.0);
+        const float gainL = vol * static_cast<float>(pan <= 0.0 ? 1.0 : (1.0 - pan));
+        const float gainR = vol * static_cast<float>(pan >= 0.0 ? 1.0 : (1.0 + pan));
+        for (size_t i = 0; i < sub.samples.size(); ++i) {
+            const float s = sub.samples[i];
+            master.samples[i * 2] = std::clamp(master.samples[i * 2] + s * gainL, -0.98f, 0.98f);
+            master.samples[i * 2 + 1] = std::clamp(master.samples[i * 2 + 1] + s * gainR, -0.98f, 0.98f);
+        }
+    }
+    return master;
+}
+
+bool SynthEngine::renderProjectStreaming(
+    const core::Project& project, VoicebankCache& cache, int startTick,
+    const std::atomic<bool>& cancelFlag,
+    const std::function<void(std::vector<float>&& stereoSamples)>& onChunk) const {
+    if (!onChunk) return false;
+
+    std::vector<const core::Track*> activeTracks;
+    bool anySolo = false;
+    for (const auto& t : project.tracks) {
+        if (t.solo) {
+            anySolo = true;
+            break;
+        }
+    }
+    for (const auto& t : project.tracks) {
+        if (t.muted || (anySolo && !t.solo) || t.notes.empty()) continue;
+        activeTracks.push_back(&t);
+    }
+
+    auto emitStereoSlice = [&](const std::vector<float>& mono, size_t fromFrame, size_t toFrame,
+                               double volume, double pan) {
+        if (toFrame <= fromFrame) return;
+        const float vol = static_cast<float>(std::clamp(volume, 0.0, 2.0));
+        const double clampedPan = std::clamp(pan, -1.0, 1.0);
+        const float gainL = vol * static_cast<float>(clampedPan <= 0.0 ? 1.0 : (1.0 - clampedPan));
+        const float gainR = vol * static_cast<float>(clampedPan >= 0.0 ? 1.0 : (1.0 + clampedPan));
+
+        std::vector<float> stereo((toFrame - fromFrame) * 2);
+        for (size_t i = fromFrame; i < toFrame; ++i) {
+            const float s = mono[i];
+            const size_t outIdx = (i - fromFrame) * 2;
+            stereo[outIdx] = std::clamp(s * gainL, -0.98f, 0.98f);
+            stereo[outIdx + 1] = std::clamp(s * gainR, -0.98f, 0.98f);
+        }
+        onChunk(std::move(stereo));
+    };
+
+    // Fast streaming path for single active track (or legacy trackless project)
+    if (project.tracks.empty() || activeTracks.size() == 1) {
+        const auto& notes = project.tracks.empty() ? project.notes : activeTracks[0]->notes;
+        const std::string flags = project.tracks.empty()
+            ? project.globalFlags
+            : (activeTracks[0]->globalFlags.empty() ? project.globalFlags : activeTracks[0]->globalFlags);
+        const double volume = project.tracks.empty() ? 1.0 : activeTracks[0]->volume;
+        const double pan = project.tracks.empty() ? 0.0 : activeTracks[0]->pan;
+
+        size_t emittedFrames = 0;
+        const std::function<void(size_t, const std::vector<float>&)> safeCb =
+            [&](size_t safeFrames, const std::vector<float>& monoBuf) {
+                if (cancelFlag.load(std::memory_order_acquire)) return;
+                const size_t clampedSafe = std::min(safeFrames, monoBuf.size());
+                if (clampedSafe > emittedFrames) {
+                    emitStereoSlice(monoBuf, emittedFrames, clampedSafe, volume, pan);
+                    emittedFrames = clampedSafe;
+                }
+            };
+
+        const RenderResult tr = renderTrack(project, notes, flags, cache, startTick, &cancelFlag, &safeCb);
+        if (cancelFlag.load(std::memory_order_acquire)) return false;
+        if (tr.samples.size() > emittedFrames) {
+            emitStereoSlice(tr.samples, emittedFrames, tr.samples.size(), volume, pan);
+        }
+        return true;
+    }
+
+    // Multitrack path: render tracks with cancellation checks, then stream stereo mix in chunks
+    if (activeTracks.empty()) return true;
+    std::vector<float> master;
+    for (const auto* t : activeTracks) {
+        if (cancelFlag.load(std::memory_order_acquire)) return false;
+        const std::string flags = t->globalFlags.empty() ? project.globalFlags : t->globalFlags;
+        const RenderResult sub = renderTrack(project, t->notes, flags, cache, startTick, &cancelFlag);
+        if (cancelFlag.load(std::memory_order_acquire)) return false;
+        if (sub.samples.size() * 2 > master.size()) {
+            master.resize(sub.samples.size() * 2, 0.0f);
+        }
+        const float vol = static_cast<float>(std::clamp(t->volume, 0.0, 2.0));
+        const double p = std::clamp(t->pan, -1.0, 1.0);
+        const float gainL = vol * static_cast<float>(p <= 0.0 ? 1.0 : (1.0 - p));
+        const float gainR = vol * static_cast<float>(p >= 0.0 ? 1.0 : (1.0 + p));
+        for (size_t i = 0; i < sub.samples.size(); ++i) {
+            const float s = sub.samples[i];
+            master[i * 2] = std::clamp(master[i * 2] + s * gainL, -0.98f, 0.98f);
+            master[i * 2 + 1] = std::clamp(master[i * 2 + 1] + s * gainR, -0.98f, 0.98f);
+        }
+    }
+    if (!master.empty()) {
+        onChunk(std::move(master));
+    }
+    return true;
+}
+
+RenderResult SynthEngine::renderTrack(
+    const core::Project& project, const std::vector<core::Note>& trackNotes,
+    const std::string& trackFlags, VoicebankCache& cache, int startTick,
+    const std::atomic<bool>* cancelFlag,
+    const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames) const {
+    RenderResult res;
+    res.sampleRate = kDefaultSampleRate;
+    if (trackNotes.empty()) return res;
+
+    // Keep sorted unfiltered (retaining "R"/"r" and earlier notes) so Mode2 auto-portamento
+    // in core::evaluatePitchAtTime(sorted, origIdx, ...) sees accurate neighbors and rests.
+    std::vector<core::Note> sorted = trackNotes;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const core::Note& a, const core::Note& b) {
+        return a.startTick < b.startTick;
+    });
+
+    const double originSec = ticksToSeconds(std::max(0, startTick), project.tempo);
+
+    struct ScheduledNote {
+        size_t origIdx = 0;
+        double noteTempo = 120.0;
+        double nominalStartSec = 0.0;
+        double durSec = 0.0;
+        double nominalEndSec = 0.0;
+        double preutterSec = 0.0;
+        double overlapSec = 0.0;
+        double effOverlapSec = 0.0;
+        double stpExtraMs = 0.0;
+        double actualStartSec = 0.0;
+        double actualEndSec = 0.0;
+        bool hasNextOverlap = false;
+        const core::OtoEntry* oto = nullptr;
+        std::shared_ptr<const core::WavData> wav;
+        bool isFallback = false;
+    };
+
+    // Pass 1: Note filtering, alias resolution, & timeline scheduling
+    std::vector<ScheduledNote> sched;
+    sched.reserve(sorted.size());
+
+    for (size_t origIdx = 0; origIdx < sorted.size(); ++origIdx) {
+        const auto& note = sorted[origIdx];
+        if (note.lyric == "R" || note.lyric == "r" || note.lyric.empty()) {
+            continue;
+        }
+        if (note.startTick + note.lengthTicks <= startTick) {
+            continue;
+        }
+
+        ScheduledNote item;
+        item.origIdx = origIdx;
+        item.noteTempo = note.tempoOverride.value_or(project.tempo);
+        item.nominalStartSec = ticksToSeconds(note.startTick, project.tempo) - originSec;
+        item.durSec = std::max(0.01, ticksToSeconds(note.lengthTicks, item.noteTempo));
+        item.nominalEndSec = item.nominalStartSec + item.durSec;
+
+        const size_t k = sched.size();
+        std::string prevLyric;
+        int gapTicks = 0;
+        double gapSec = 0.0;
+        if (k > 0) {
+            const auto& prev = sorted[sched[k - 1].origIdx];
+            gapTicks = note.startTick - (prev.startTick + prev.lengthTicks);
+            gapSec = (gapTicks > 0) ? ticksToSeconds(gapTicks, project.tempo) : 0.0;
+            if (gapTicks >= -20 && gapSec <= 0.025) {
+                prevLyric = prev.lyric;
+            }
+        }
+
+        item.oto = cache.findOto(note.lyric, note.noteNum, prevLyric);
+        if (item.oto) {
+            item.wav = cache.getWav(item.oto->wavFile);
+        }
+        item.isFallback = !(item.oto && item.wav);
+
+        if (!item.isFallback) {
+            item.preutterSec = note.preUtteranceOverrideMs.has_value()
+                ? std::max(0.0, *note.preUtteranceOverrideMs / 1000.0)
+                : std::max(0.0, item.oto->preutteranceMs / 1000.0);
+            item.overlapSec = note.voiceOverlapOverrideMs.has_value()
+                ? std::max(0.0, *note.voiceOverlapOverrideMs / 1000.0)
+                : std::max(0.0, item.oto->overlapMs / 1000.0);
+        } else {
+            item.preutterSec = 0.0;
+            item.overlapSec = 0.0;
+        }
+
+        if (k > 0) {
+            const auto& prev = sorted[sched[k - 1].origIdx];
+            double availPrevSec = 0.0;
+            if (gapTicks < 0) {
+                const double prevTempo = prev.tempoOverride.value_or(project.tempo);
+                const double prevDurSec = std::max(0.01, ticksToSeconds(prev.lengthTicks, prevTempo));
+                const double prevFloorSec = std::max(
+                    sched[k - 1].actualStartSec + 0.01,
+                    sched[k - 1].nominalStartSec + prevDurSec * 0.5);
+                availPrevSec = std::max(0.0, item.nominalStartSec - prevFloorSec);
+            } else if (gapSec > 0.025) {
+                availPrevSec = gapSec;
+            } else {
+                const double prevTempo = prev.tempoOverride.value_or(project.tempo);
+                const double prevDurSec = std::max(0.01, ticksToSeconds(prev.lengthTicks, prevTempo));
+                availPrevSec = gapSec + prevDurSec * 0.5;
+            }
+
+            if (item.preutterSec > availPrevSec && item.preutterSec > 1e-4) {
+                const double scale = availPrevSec / item.preutterSec;
+                item.stpExtraMs = (item.preutterSec - availPrevSec) * 1000.0;
+                item.preutterSec *= scale;
+                item.overlapSec *= scale;
+            }
+            if (gapTicks < 0 && item.nominalStartSec - item.preutterSec < sched[k - 1].actualStartSec + 0.01) {
+                item.preutterSec = std::max(0.0, item.nominalStartSec - (sched[k - 1].actualStartSec + 0.01));
+                if (item.preutterSec == 0.0 && item.nominalStartSec <= sched[k - 1].actualStartSec + 0.01) {
+                    item.overlapSec = 0.0;
+                }
+            }
+        }
+
+        item.actualStartSec = item.nominalStartSec - item.preutterSec;
+        item.effOverlapSec = item.overlapSec;
+        sched.push_back(std::move(item));
+    }
+
+    // Right-to-left resolution of actualEndSec[k], effOverlapSec[k+1], and hasNextOverlap[k]
+    constexpr double kMinAntiClickSec = 0.005;
+    bool pruned = true;
+    while (pruned && !sched.empty()) {
+        pruned = false;
+        const size_t n = sched.size();
+        for (auto& s : sched) {
+            s.effOverlapSec = s.overlapSec;
+        }
+        sched[n - 1].actualEndSec = sched[n - 1].nominalEndSec;
+        sched[n - 1].hasNextOverlap = false;
+        for (size_t k = n - 1; k-- > 0;) {
+            auto& cur = sched[k];
+            auto& nxt = sched[k + 1];
+            if (nxt.actualStartSec < cur.nominalEndSec && nxt.actualStartSec > cur.actualStartSec) {
+                const double resolvedNextDur = std::max(0.01, nxt.actualEndSec - nxt.actualStartSec);
+                double effOvl = std::min(std::max(kMinAntiClickSec, nxt.overlapSec), 0.75 * resolvedNextDur);
+                cur.actualEndSec = std::max(cur.actualStartSec + 0.01, nxt.actualStartSec + effOvl);
+                effOvl = std::clamp(cur.actualEndSec - nxt.actualStartSec, 0.0, resolvedNextDur);
+                nxt.effOverlapSec = effOvl;
+                cur.hasNextOverlap = (effOvl > 0.0);
+            } else {
+                cur.actualEndSec = cur.nominalEndSec;
+                cur.hasNextOverlap = false;
+            }
+        }
+
+        for (size_t k = 0; k < sched.size();) {
+            if (sched[k].actualEndSec <= 0.0) {
+                sched.erase(sched.begin() + static_cast<ptrdiff_t>(k));
+                pruned = true;
+            } else {
+                ++k;
+            }
+        }
+    }
+
+    if (sched.empty()) return res;
+
+    int maxEndTick = 0;
+    for (const auto& n : sorted) {
+        maxEndTick = std::max(maxEndTick, n.startTick + n.lengthTicks);
+    }
+    double maxActualEndSec = 0.0;
+    for (const auto& s : sched) {
+        maxActualEndSec = std::max(maxActualEndSec, s.actualEndSec);
+    }
+    const double totalSec = std::max(
+        0.5,
+        std::max(ticksToSeconds(maxEndTick, project.tempo) + 0.5 - originSec, maxActualEndSec + 0.5));
+    res.samples.assign(static_cast<size_t>(totalSec * res.sampleRate), 0.0f);
+
+    auto fadeOutPrevTail = [&](size_t endSample) {
+        const size_t safeEnd = std::min(endSample, res.samples.size());
+        const size_t fadeLen = std::min<size_t>(
+            safeEnd,
+            static_cast<size_t>(std::max<int64_t>(1, std::llround(0.005 * res.sampleRate))));
+        if (fadeLen > 0 && safeEnd >= fadeLen) {
+            const size_t fadeStart = safeEnd - fadeLen;
+            for (size_t i = 0; i < fadeLen; ++i) {
+                const double w = static_cast<double>(fadeLen - 1 - i) / static_cast<double>(fadeLen);
+                res.samples[fadeStart + i] = static_cast<float>(res.samples[fadeStart + i] * w);
+            }
+        }
+    };
+
+    // Pass 2: Synthesis & Stitching
+    size_t prevEndSample = 0;
+    bool prevTailUnfaded = false;
+    size_t lastNotifiedFrame = 0;
+    constexpr size_t kStreamNotifyThreshold = 8192; // ~185 ms at 44.1 kHz
+
+    for (size_t k = 0; k < sched.size(); ++k) {
+        if (cancelFlag && cancelFlag->load(std::memory_order_acquire)) {
+            return res;
+        }
+        const auto& s = sched[k];
+        if (s.actualEndSec <= 0.0) {
+            if (prevTailUnfaded && prevEndSample > 0) {
+                fadeOutPrevTail(prevEndSample);
+                prevTailUnfaded = false;
+            }
+            continue;
+        }
+
+        const auto& note = sorted[s.origIdx];
+        const core::ParsedFlags flags = core::parseFlags(trackFlags, note.flags);
+        const double neededDurSec = std::max(0.01, s.actualEndSec - s.actualStartSec);
+        size_t startSample = (s.actualStartSec < 0.0)
+            ? 0
+            : static_cast<size_t>(std::llround(s.actualStartSec * res.sampleRate));
+        const bool overlapsPrev = (prevEndSample > startSample);
+        const double phaseMarginMs = (!s.isFallback && overlapsPrev) ? 22.0 : 0.0;
+        const double reqStpMs = note.stpMs + s.stpExtraMs;
+
+        std::vector<float> noteAudio;
+
+        if (!s.isFallback) {
+            ResampleRequest req;
+            req.wavPath = cache.resolveWavPath(s.oto->wavFile);
+            req.wav = s.wav;
+            req.frq = cache.getFrq(s.oto->wavFile, *s.wav);
+            req.oto = *s.oto;
+            req.targetNoteNum = note.noteNum;
+            req.durationMs = neededDurSec * 1000.0 + phaseMarginMs;
+            req.velocity = note.velocity;
+            req.intensity = note.intensity;
+            req.modulation = note.modulation;
+            req.flags = trackFlags + note.flags;
+            req.tempo = s.noteTempo;
+            req.stpMs = reqStpMs;
+            req.outSampleRate = res.sampleRate;
+            req.f0Method = m_f0Method;
+            req.pitchCurveCents = buildPitchCurveCents(
+                sorted, s.origIdx, originSec + s.actualStartSec,
+                neededDurSec + phaseMarginMs / 1000.0, s.noteTempo, project.mode2);
+
+            const std::string cacheKey = makeCacheKey(resamplerName(), req);
+            {
+                std::lock_guard<std::mutex> lock(m_cacheMutex);
+                if (const auto it = m_noteCache.find(cacheKey); it != m_noteCache.end()) {
+                    noteAudio = it->second;
+                }
+            }
+            if (noteAudio.empty()) {
+                noteAudio = m_resampler->resample(req);
+                if (!noteAudio.empty()) {
+                    std::lock_guard<std::mutex> lock(m_cacheMutex);
+                    constexpr size_t kMaxCachedNotes = 512;
+                    if (m_noteCache.find(cacheKey) == m_noteCache.end()) {
+                        while (m_noteCache.size() >= kMaxCachedNotes && !m_noteCacheOrder.empty()) {
+                            m_noteCache.erase(m_noteCacheOrder.front());
+                            m_noteCacheOrder.pop_front();
+                        }
+                        m_noteCacheOrder.push_back(cacheKey);
+                    }
+                    m_noteCache[cacheKey] = noteAudio;
+                }
+            }
+        }
+
+        if (noteAudio.empty()) {
+            noteAudio = synthFallbackVowel(sorted, s.origIdx, neededDurSec, s.noteTempo, project.mode2, flags, res.sampleRate);
+        }
+
+        const double overlapPitch = core::evaluatePitchAtTime(
+            sorted, s.origIdx,
+            originSec + std::max(0.0, s.actualStartSec) + 0.5 * s.effOverlapSec,
+            s.noteTempo, project.mode2);
+
+        WavtoolSegment seg;
+        if (s.actualStartSec < 0.0) {
+            const size_t skipSamples = static_cast<size_t>(std::llround(-s.actualStartSec * res.sampleRate));
+            if (skipSamples >= noteAudio.size()) {
+                if (prevTailUnfaded && prevEndSample > 0) {
+                    fadeOutPrevTail(prevEndSample);
+                    prevTailUnfaded = false;
+                }
+                continue;
+            }
+            startSample = 0;
+            seg.audio.assign(noteAudio.begin() + static_cast<ptrdiff_t>(skipSamples), noteAudio.end());
+            const size_t targetSamples = static_cast<size_t>(std::llround(s.actualEndSec * res.sampleRate));
+            seg.targetSamples = std::min(seg.audio.size(), targetSamples);
+            seg.durationSec = static_cast<double>(seg.targetSamples) / static_cast<double>(res.sampleRate);
+            seg.stpMs = reqStpMs + static_cast<double>(skipSamples) * 1000.0 / static_cast<double>(res.sampleRate);
+        } else {
+            seg.audio = std::move(noteAudio);
+            const size_t targetSamples = static_cast<size_t>(std::llround(neededDurSec * res.sampleRate));
+            seg.targetSamples = std::min(seg.audio.size(), targetSamples);
+            seg.durationSec = static_cast<double>(seg.targetSamples) / static_cast<double>(res.sampleRate);
+            seg.stpMs = reqStpMs;
+        }
+
+        if (seg.targetSamples == 0) {
+            if (prevTailUnfaded && prevEndSample > 0) {
+                fadeOutPrevTail(prevEndSample);
+                prevTailUnfaded = false;
+            }
+            continue;
+        }
+
+        seg.startSample = startSample;
+        seg.overlapSec = s.effOverlapSec;
+        seg.targetF0Hz = midiToFreq(note.noteNum);
+        seg.overlapF0Hz = midiToFreq(overlapPitch);
+        seg.envelope = note.envelope;
+        seg.fadeOutTail = !s.hasNextOverlap;
+
+        m_wavtool->appendSegment(res.samples, prevEndSample, res.sampleRate, seg);
+        prevTailUnfaded = !seg.fadeOutTail;
+
+        if (onSafeFrames && *onSafeFrames) {
+            const size_t safeFrames = std::min(seg.startSample, res.samples.size());
+            if (safeFrames >= lastNotifiedFrame + kStreamNotifyThreshold ||
+                (lastNotifiedFrame == 0 && safeFrames > 0)) {
+                (*onSafeFrames)(safeFrames, res.samples);
+                lastNotifiedFrame = safeFrames;
+            }
+        }
+    }
+
+    if (prevTailUnfaded && prevEndSample > 0) {
+        fadeOutPrevTail(prevEndSample);
+    }
+
+    return res;
+}
+
+RenderResult SynthEngine::renderNotePreview(const core::Note& note, const core::Project& project,
+                                            VoicebankCache& cache, double maxDurationMs) const {
+    RenderResult res;
+    res.sampleRate = kDefaultSampleRate;
+
+    core::Note previewNote = note;
+    previewNote.startTick = 0;
+    const double durSec = std::min(maxDurationMs / 1000.0,
+                                   std::max(0.12, ticksToSeconds(note.lengthTicks, project.tempo)));
+    const std::vector<core::Note> single{previewNote};
+    const core::ParsedFlags flags = core::parseFlags(project.globalFlags, note.flags);
+
+    if (const auto* oto = cache.findOto(note.lyric, note.noteNum)) {
+        if (const auto wav = cache.getWav(oto->wavFile)) {
+            ResampleRequest req;
+            req.wavPath = cache.resolveWavPath(oto->wavFile);
+            req.wav = wav;
+            req.frq = cache.getFrq(oto->wavFile, *wav);
+            req.oto = *oto;
+            req.targetNoteNum = note.noteNum;
+            req.durationMs = durSec * 1000.0;
+            req.velocity = note.velocity;
+            req.intensity = note.intensity;
+            req.modulation = note.modulation;
+            req.flags = project.globalFlags + note.flags;
+            req.tempo = project.tempo;
+            req.outSampleRate = res.sampleRate;
+            req.f0Method = m_f0Method;
+            res.samples = m_resampler->resample(req);
+            applyEdgeFades(res.samples, res.sampleRate);
+            return res;
+        }
+    }
+
+    res.samples = synthFallbackVowel(single, 0, durSec, project.tempo, false, flags, res.sampleRate);
+    applyEdgeFades(res.samples, res.sampleRate);
+    return res;
+}
+
+RenderResult SynthEngine::renderOtoPreview(const core::OtoEntry& oto, const core::WavData& wav,
+                                           int targetNoteNum, double durationMs) const {
+    RenderResult res;
+    res.sampleRate = kDefaultSampleRate;
+
+    ResampleRequest req;
+    req.wav = std::make_shared<core::WavData>(wav);
+    req.frq = std::make_shared<core::FrqData>(core::generateFrq(wav));
+    req.oto = oto;
+    req.targetNoteNum = targetNoteNum;
+    req.durationMs = durationMs;
+    req.outSampleRate = res.sampleRate;
+
+    TainahResampler tainah;
+    res.samples = tainah.resample(req);
+    applyEdgeFades(res.samples, res.sampleRate);
+    return res;
+}
+
+} // namespace utau::audio

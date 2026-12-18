@@ -1,0 +1,63 @@
+# UTAU-RT
+
+**UTAU-RT** is a Free and Open Source (FOSS) vocal synthesizer built natively for Linux in **C++20** and **Qt 6**, paying homage to the classic legacy UTAU interface and workflow.
+
+> Originally started back in **2018** and left frozen in time for years, this project is now being revived and rebuilt from scratch with modern Linux tooling while keeping its classic UTAU roots.
+
+## Features
+
+- **Classic UTAU Workflow & Piano Roll:**
+  - 2-row compact toolbar, OpenGL-accelerated Piano Roll, playhead click/scrubbing, and multi-selection with batch editing and full Undo/Redo history.
+  - **Pitch & Expression:** Mode1 freehand pitch drawing, Mode2 pitch control points (`PBS`/`PBW`/`PBY`/`PBM`) with automatic note-to-note portamento connections, Vibrato (`VBR`), Volume Envelope (`p1..p5`, `v1..v5`) rendered directly on notes, and Auto Crossfade (`ACPT`) using real `oto.ini` overlap/preutterance values.
+  - **Parameter Lanes:** Intensity, Modulation, Velocity, and Resampler Flags (`g`, `B`, `Y`, `C`, `D`, `N`, etc.).
+- **Multitrack Arrangement Layers:**
+  - Multiple arrangement layers with ghost note preview, Mute/Solo/Ghost toggles, drag-and-drop reordering, customizable color and opacity, and right-click Volume and Stereo Pan controls.
+- **Voicebank, `.ust`, and Phonemizer Compatibility:**
+  - Automatic **Shift-JIS (CP932) / UTF-8** decoding via `iconv`.
+  - `.ust` import/export, recursive `oto.ini` loading, `.frq` frequency tables, `prefix.map` editor (`Tools -> Prefix Map...`), and clickable Voicebank Profile (`character.txt` + `readme.txt`).
+  - Built-in Japanese **Romaji / Hiragana / CV / VCV** phonemizer with an **Auto VCV** toggle (`Tools -> Auto VCV`).
+  - Built-in **Oto Editor** with draggable waveform markers, slice auditioning, and `Q/W/E/R/T` keyboard shortcuts.
+- **Legacy UTAU Plugin Support:**
+  - Discovers `plugin.txt` plugins and exchanges `#SETTING`, `#PREV`, `#0000`.., `#NEXT`, `#DELETE`, and `#INSERT` sections (supporting Linux scripts/binaries and Windows `.exe` plugins via Wine).
+- **Real-Time Linux Audio & Pluggable Engines:**
+  - Stereo playback via `miniaudio` (PulseAudio / PipeWire / ALSA) and 16-bit mono/stereo WAV export.
+  - Native **Tainah-rt** (WORLD, LGPL-3.0) resampler and **wavtool-yawu** (LGPL-3.0) wavtool by default, plus support for external classic UTAU resamplers and wavtools.
+
+## Architecture
+
+- `src/core/`: Models, `.ust` parser/writer, `oto.ini` parser, `prefix.map`, `.frq` codec, Shift-JIS/UTF-8 encoding, Japanese phonemizer, Mode2 pitch/envelope evaluation, and UTAU plugin protocol.
+- `src/audio/`: `SynthEngine` (multitrack stereo mixing, proportional short-note timing, note cache), `VoicebankCache`, `Resampler` (`Tainah-rt` / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
+- `src/ui/`: `MainWindow`, `PianoRollWidget`, `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
+
+## Credits & Licenses
+
+- **Tainah-rt** by Studio Pomar (WORLD / AudioModelSynthesis, LGPL-3.0): https://github.com/studiopomar/Tainah-rt
+- **wavtool-yawu** by StarBrilliant / m13253 (`Copyright (C) 2015 StarBrilliant`, LGPL-3.0, see `third_party/wavtool-yawu/COPYING`): https://github.com/m13253/wavtool-yawu
+- **miniaudio** by David Reid / mackron (MIT-0 / Unlicense): https://github.com/mackron/miniaudio
+- **Qt 6** by The Qt Company (LGPL-3.0 / GPL-3.0): https://www.qt.io/
+- **OpenUTAU** by stakira (MIT, phonemizer & crossfade architecture reference): https://github.com/stakira/OpenUtau
+- **UTAU** by Ameya/Ayame (classic `.ust` / `oto.ini` / plugin format inspiration): https://utau2008.xrea.jp/
+
+## Build & Run
+
+### Dependencies
+- C++20 compiler (`g++` or `clang++`)
+- CMake (3.21+) & Ninja
+- Qt 6 (`Core`, `Gui`, `Widgets`, `OpenGL`, `OpenGLWidgets`, `Test`)
+- `iconv` (included in `glibc` on Linux)
+
+### Compile
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+### Run Tests
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+### Launch
+```bash
+./build/utau-rt
+```

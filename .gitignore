@@ -1,0 +1,11 @@
+# Build
+/build/
+/build-*/
+/third_party/tainah-rt/build/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+compile_commands.json

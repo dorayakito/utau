@@ -1,0 +1,169 @@
+#pragma once
+
+#include "core/Models.hpp"
+
+#include <QOpenGLWidget>
+#include <set>
+#include <vector>
+
+class QLineEdit;
+class QScrollBar;
+
+namespace utau::ui {
+
+class PianoRollWidget : public QOpenGLWidget {
+    Q_OBJECT
+
+public:
+    enum class EditTool { Select, DrawNote, DrawPitch };
+    enum class ParamMode { Intensity, Velocity, Modulation, Envelope, PitchBend, Flag };
+
+    struct GhostTrack {
+        std::vector<core::Note> notes;
+        QColor color = QColor(150, 160, 175);
+        double opacity = 1.0;
+    };
+
+    explicit PianoRollWidget(QWidget* parent = nullptr);
+
+    void setNotes(std::vector<core::Note> notes);
+    const std::vector<core::Note>& notes() const { return m_notes; }
+
+    void setGhostTracks(std::vector<GhostTrack> ghostTracks);
+    void setActiveTrackAppearance(const QColor& color, double opacity);
+
+    void setDefaultNoteLengthTicks(int ticks);
+    int defaultNoteLengthTicks() const { return m_defaultLengthTicks; }
+
+    void setEditTool(EditTool tool);
+    EditTool editTool() const { return m_tool; }
+
+    void setParamMode(ParamMode mode);
+    void setFlagLane(char flagKey, const QString& label, int minVal, int maxVal);
+    ParamMode paramMode() const { return m_paramMode; }
+
+    void setSnapTicks(int ticks);
+    int snapTicks() const { return m_snapTicks; }
+
+    void setTempo(double bpm);
+    void setMode2(bool enabled);
+    void setVoicebankName(const QString& name);
+
+    void setPlayheadTick(int tick);
+    int playheadTick() const { return m_playheadTick; }
+
+    void setHorizontalZoom(double pixelsPerBeat);
+    double horizontalZoom() const { return m_pixelsPerBeat; }
+
+    int selectedNoteId() const { return m_selectedNoteId; }
+    const std::set<int>& selectedNoteIds() const { return m_selectedIds; }
+    core::Note* findNoteById(int id);
+    void updateNote(const core::Note& updated);
+    void deleteSelectedNote();
+    void selectAll();
+    void copySelected();
+    void cutSelected();
+    void pasteClipboard();
+    void duplicateSelected();
+
+signals:
+    void noteSelected(int noteId);
+    void notesChanged();
+    void noteAuditionRequested(const core::Note& note);
+    void keyAuditionRequested(int midiNote);
+    void playheadMoved(int tick);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+
+private:
+    enum class DragMode { None, Move, ResizeRight, RubberBand, PitchPoint, DrawPitch, DrawNewNote, ParamEdit };
+
+    static constexpr int kKeyWidth = 68;
+    static constexpr int kRulerHeight = 24;
+    static constexpr int kParamLaneHeight = 88;
+    static constexpr int kScrollBarSize = 14;
+    static constexpr int kMinNote = 24; // C1
+    static constexpr int kMaxNote = 96; // C7
+
+    int viewportWidth() const { return width() - kScrollBarSize; }
+    int viewportHeight() const { return height() - kScrollBarSize; }
+    int tickToX(int tick) const;
+    int xToTick(int x) const;
+    int noteToY(int noteNum) const;
+    int yToNote(int y) const;
+    double yToPitch(int y) const;
+    int pitchToY(double pitch) const;
+    int snapTick(int tick) const;
+    QRect noteRect(const core::Note& note) const;
+    int hitTestNote(const QPoint& pos, bool& onRightEdge) const;
+    bool hitTestPitchPoint(const QPoint& pos, int& outNoteId, int& outPointIdx) const;
+    int nextNoteId() const;
+    void syncAutoMode2Connections();
+    void updateScrollBars();
+    void beginInlineLyricEdit(int noteId);
+    void commitInlineLyricEdit();
+
+    void drawRuler(QPainter& p, const QRect& area);
+    void drawKeyboard(QPainter& p, const QRect& area);
+    void drawGrid(QPainter& p, const QRect& area);
+    void drawNotes(QPainter& p, const QRect& area);
+    void drawNoteLabels(QPainter& p, const QRect& area);
+    void drawPitchCurves(QPainter& p, const QRect& area);
+    void drawParamLane(QPainter& p, const QRect& area);
+    void drawPlayhead(QPainter& p, const QRect& gridArea, const QRect& rulerArea);
+
+    std::vector<core::Note> m_notes;
+    std::vector<GhostTrack> m_ghostTracks;
+    QColor m_activeTrackColor = QColor(0, 165, 225);
+    double m_activeTrackOpacity = 1.0;
+    std::vector<core::Note> m_clipboard;
+    std::set<int> m_selectedIds;
+    int m_selectedNoteId = -1;
+
+    EditTool m_tool = EditTool::Select;
+    ParamMode m_paramMode = ParamMode::Intensity;
+    char m_flagKey = 'g';
+    QString m_flagLabel = "Gender (g)";
+    int m_flagMin = -100;
+    int m_flagMax = 100;
+    int m_snapTicks = core::kTicksPerBeat / 4;
+    int m_defaultLengthTicks = core::kTicksPerBeat;
+    double m_tempo = 120.0;
+    bool m_mode2 = true;
+    int m_playheadTick = 0;
+    QString m_voicebankName = "Default";
+
+    double m_pixelsPerBeat = 120.0;
+    int m_rowHeight = 18;
+    int m_scrollX = 0;
+    int m_scrollY = 18 * 24;
+
+    QScrollBar* m_hScroll = nullptr;
+    QScrollBar* m_vScroll = nullptr;
+    QLineEdit* m_inlineEdit = nullptr;
+    int m_inlineEditNoteId = -1;
+
+    DragMode m_dragMode = DragMode::None;
+    int m_dragNoteId = -1;
+    int m_dragPointIdx = -1; // -1 = PBS start point, >= 0 = pitchPoints[idx]
+    QPoint m_dragStartPos;
+    QPoint m_dragCurPos;
+    std::vector<core::Note> m_dragOrigNotes;
+    int m_dragOrigStartTick = 0;
+    int m_dragOrigLengthTicks = 0;
+    int m_dragOrigNoteNum = 60;
+    int m_lastAuditionedPitch = -1;
+    int m_lastPitchIdx = -1;
+    double m_lastPitchCents = 0.0;
+    bool m_dragModified = false;
+};
+
+} // namespace utau::ui

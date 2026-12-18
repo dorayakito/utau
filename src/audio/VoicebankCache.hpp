@@ -1,0 +1,50 @@
+#pragma once
+
+#include "core/FrqFile.hpp"
+#include "core/Models.hpp"
+#include "core/PrefixMap.hpp"
+#include "core/WavFile.hpp"
+
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+
+namespace utau::audio {
+
+/// Caches WAV files, .frq tables, prefix.map, and resolves oto.ini aliases (CV / VCV / Multipitch).
+class VoicebankCache {
+public:
+    void setVoicebank(const core::Voicebank& vb);
+    bool loadDirectory(const std::string& dirPath, core::Voicebank& outVb);
+    void clear();
+
+    const core::OtoEntry* findOto(const std::string& lyric, int midiNote = 60,
+                                  const std::string& prevLyric = {}) const;
+    std::shared_ptr<const core::WavData> getWav(const std::string& relativeWavPath);
+    std::shared_ptr<const core::FrqData> getFrq(const std::string& relativeWavPath,
+                                                const core::WavData& wav);
+    std::string resolveWavPath(const std::string& relativeWavPath) const;
+
+    const std::string& rootDir() const { return m_rootDir; }
+    bool isEmpty() const { return m_otoByAlias.empty(); }
+
+    void setAutoVcv(bool enabled) { m_autoVcv = enabled; }
+    bool autoVcv() const { return m_autoVcv; }
+
+    const core::PrefixMap& prefixMap() const { return m_prefixMap; }
+    void setPrefixMap(core::PrefixMap pm) { m_prefixMap = std::move(pm); }
+
+private:
+    const core::OtoEntry* findExact(const std::string& alias) const;
+
+    mutable std::mutex m_mutex;
+    std::string m_rootDir;
+    core::PrefixMap m_prefixMap;
+    bool m_autoVcv = true;
+    std::unordered_map<std::string, core::OtoEntry> m_otoByAlias;
+    std::unordered_map<std::string, std::shared_ptr<core::WavData>> m_wavCache;
+    std::unordered_map<std::string, std::shared_ptr<core::FrqData>> m_frqCache;
+};
+
+} // namespace utau::audio

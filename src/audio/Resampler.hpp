@@ -1,0 +1,65 @@
+#pragma once
+
+#include "core/FrqFile.hpp"
+#include "core/Models.hpp"
+#include "core/WavFile.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace utau::audio {
+
+struct ResampleRequest {
+    std::string wavPath;
+    std::shared_ptr<const core::WavData> wav;
+    std::shared_ptr<const core::FrqData> frq;
+    core::OtoEntry oto;
+    int targetNoteNum = 60;
+    double durationMs = 500.0;
+    int velocity = 100;
+    int intensity = 100;
+    int modulation = 0;
+    std::string flags;
+    double tempo = 120.0;
+    double stpMs = 0.0;
+    std::vector<int> pitchCurveCents; ///< 5ms step pitch offsets relative to targetNoteNum
+    int outSampleRate = 44100;
+    int f0Method = 2; ///< 1 = Harvest (accurate), 2 = DIO (fast)
+};
+
+class IResampler {
+public:
+    virtual ~IResampler() = default;
+    virtual std::string name() const = 0;
+    virtual std::vector<float> resample(const ResampleRequest& req) const = 0;
+};
+
+/// Native Tainah engine (WORLD / AudioModelSynthesis, LGPL-3.0).
+class TainahResampler final : public IResampler {
+public:
+    std::string name() const override { return "Tainah (Native WORLD)"; }
+    std::vector<float> resample(const ResampleRequest& req) const override;
+};
+
+/// Built-in fallback TD-PSOLA resampler using .frq frequency tables.
+class BuiltinResampler final : public IResampler {
+public:
+    std::string name() const override { return "UTAU-RT Built-in (TD-PSOLA)"; }
+    std::vector<float> resample(const ResampleRequest& req) const override;
+};
+
+/// Invokes any classic 13-argument UTAU external resampler (native ELF or .exe via Wine).
+class ExternalResampler final : public IResampler {
+public:
+    explicit ExternalResampler(std::string executablePath);
+
+    std::string name() const override;
+    const std::string& executablePath() const { return m_executablePath; }
+    std::vector<float> resample(const ResampleRequest& req) const override;
+
+private:
+    std::string m_executablePath;
+};
+
+} // namespace utau::audio
