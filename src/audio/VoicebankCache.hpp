@@ -6,6 +6,7 @@
 #include "core/WavFile.hpp"
 
 #include <memory>
+#include <vector>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -18,6 +19,9 @@ public:
     void setVoicebank(const core::Voicebank& vb);
     bool loadDirectory(const std::string& dirPath, core::Voicebank& outVb);
     void clear();
+
+    /// Exact alias lookup (with bank folder prefix fallback), no VCV candidate generation.
+    const core::OtoEntry* findAlias(const std::string& alias, int midiNote = 60) const;
 
     const core::OtoEntry* findOto(const std::string& lyric, int midiNote = 60,
                                   const std::string& prevLyric = {}) const;
@@ -43,6 +47,8 @@ private:
     core::PrefixMap m_prefixMap;
     bool m_autoVcv = true;
     std::unordered_map<std::string, core::OtoEntry> m_otoByAlias;
+    /// Aliases written with a shared folder prefix (e.g. "F4_か"): lookups fall back to these.
+    std::vector<std::string> m_bankPrefixes;
     std::unordered_map<std::string, std::shared_ptr<core::WavData>> m_wavCache;
     std::unordered_map<std::string, std::shared_ptr<core::FrqData>> m_frqCache;
 };

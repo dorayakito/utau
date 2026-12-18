@@ -90,6 +90,22 @@ void VoicebankCache::setVoicebank(const core::Voicebank& vb) {
             m_otoByAlias.try_emplace(stem, entry);
         }
     }
+
+    // Detect folder prefixes such as "F4_" written into every alias. A prefix counts only when
+    // it is shared by a meaningful share of the bank, so ordinary "x_y" aliases are not affected.
+    m_bankPrefixes.clear();
+    std::unordered_map<std::string, size_t> prefixCounts;
+    for (const auto& [alias, entry] : m_otoByAlias) {
+        const size_t us = alias.find('_');
+        if (us == std::string::npos || us == 0 || us + 1 >= alias.size()) continue;
+        if (alias.substr(0, us).find(' ') != std::string::npos) continue;
+        ++prefixCounts[alias.substr(0, us + 1)];
+    }
+    const size_t minCount = std::max<size_t>(10, m_otoByAlias.size() / 10);
+    for (const auto& [prefix, count] : prefixCounts) {
+        if (count >= minCount) m_bankPrefixes.push_back(prefix);
+    }
+    std::sort(m_bankPrefixes.begin(), m_bankPrefixes.end());
 }
 
 bool VoicebankCache::loadDirectory(const std::string& dirPath, core::Voicebank& outVb) {
@@ -141,6 +157,19 @@ const core::OtoEntry* VoicebankCache::findExact(const std::string& alias) const 
     return (it != m_otoByAlias.end()) ? &it->second : nullptr;
 }
 
+const core::OtoEntry* VoicebankCache::findAlias(const std::string& alias, int midiNote) const {
+    if (alias.empty()) return nullptr;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_prefixMap.empty()) {
+        if (const auto* hit = findExact(m_prefixMap.apply(alias, midiNote))) return hit;
+    }
+    if (const auto* hit = findExact(alias)) return hit;
+    for (const auto& prefix : m_bankPrefixes) {
+        if (const auto* hit = findExact(prefix + alias)) return hit;
+    }
+    return nullptr;
+}
+
 const core::OtoEntry* VoicebankCache::findOto(const std::string& lyric, int midiNote,
                                               const std::string& prevLyric) const {
     if (lyric.empty()) return nullptr;
@@ -152,7 +181,15 @@ const core::OtoEntry* VoicebankCache::findOto(const std::string& lyric, int midi
                 return hit;
             }
         }
-        return findExact(cand);
+        if (const auto* hit = findExact(cand)) {
+            return hit;
+        }
+        for (const auto& prefix : m_bankPrefixes) {
+            if (const auto* hit = findExact(prefix + cand)) {
+                return hit;
+            }
+        }
+        return nullptr;
     };
 
     if (!m_autoVcv) {

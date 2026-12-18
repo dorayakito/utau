@@ -13,6 +13,10 @@ std::string romajiToHiragana(const std::string& input);
 /// Hiragana, Katakana, or Romaji lyric.
 std::string extractTrailingVowel(const std::string& lyric);
 
+/// Consonant onset of a CV syllable written in Romaji or Hiragana ("ka" -> "k",
+/// "shi" -> "sh", "か" -> "k"). Returns empty for pure vowels, "n" and rests.
+std::string syllableConsonant(const std::string& lyric);
+
 /// Builds prioritized candidate oto.ini aliases for a Japanese VCV/CVVC/CV note,
 /// accepting input in either Romaji or Hiragana.
 std::vector<std::string> buildJapaneseAliasCandidates(const std::string& lyric,

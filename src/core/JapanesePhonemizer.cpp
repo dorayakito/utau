@@ -99,6 +99,32 @@ std::string extractTrailingVowel(const std::string& lyric) {
     return {};
 }
 
+std::string syllableConsonant(const std::string& lyric) {
+    std::string core = lyric;
+    if (core.rfind("- ", 0) == 0) core = core.substr(2);
+    if (core.empty() || core == "R" || core == "r" || core == "+" || core == "-") return {};
+
+    std::string romaji = toLowerAscii(core);
+    if (romaji.find_first_not_of("abcdefghijklmnopqrstuvwxyz") != std::string::npos) {
+        // Hiragana: reverse lookup, preferring the longer Hepburn-style spelling ("shi" over "si").
+        romaji.clear();
+        for (const auto& [rom, hira] : romajiTable()) {
+            if (hira == core && rom.size() > romaji.size()) romaji = rom;
+        }
+        if (romaji.empty()) return {};
+    }
+
+    if (romaji.size() < 2 || romaji == "nn") return {};
+    const char last = romaji.back();
+    if (last == 'a' || last == 'i' || last == 'u' || last == 'e' || last == 'o') {
+        romaji.pop_back();
+    } else {
+        return {};
+    }
+    if (romaji.empty() || romaji == "n") return {};
+    return romaji;
+}
+
 std::vector<std::string> buildJapaneseAliasCandidates(const std::string& lyric,
                                                       const std::string& prevLyric) {
     std::vector<std::string> candidates;

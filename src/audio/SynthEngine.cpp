@@ -1,4 +1,5 @@
 #include "audio/SynthEngine.hpp"
+#include "core/JapanesePhonemizer.hpp"
 #include "core/PitchCurve.hpp"
 
 #include <algorithm>
@@ -400,6 +401,63 @@ double desiredCrossfadeSec(const ScheduledNote& nxt) {
     return std::max({kAntiClickSec, nxt.overlapSec, autoFloor});
 }
 
+/// CV-VC banks: a syllable's consonant is preceded by a VC transition ("a k") that carries the
+/// previous vowel into it. The transition is inserted as its own item right before the CV note,
+/// landing its consonant on the note start. Pitch comes from the CV note (same origIdx). When
+/// no transition exists (e.g. VCV or CV banks) the schedule is left unchanged.
+void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<core::Note>& sorted,
+                         VoicebankCache& cache, double projectTempo) {
+    if (sched.size() < 1) return;
+    std::vector<ScheduledNote> out;
+    out.reserve(sched.size() * 2);
+
+    for (size_t k = 0; k < sched.size(); ++k) {
+        const ScheduledNote& cur = sched[k];
+        const core::Note& curNote = sorted[cur.origIdx];
+        const bool canHaveVc = !cur.isFallback && cur.oto && cur.wav && !isContinuationLyric(curNote.lyric);
+        const std::string consonant = canHaveVc ? core::syllableConsonant(curNote.lyric) : std::string();
+
+        if (!consonant.empty()) {
+            // Adjacent to the previous note with a vowel: "<vowel> <consonant>". Otherwise a
+            // phrase start: "- <consonant>" (silence into the syllable).
+            std::string key;
+            if (k > 0) {
+                const core::Note& prevNote = sorted[sched[k - 1].origIdx];
+                const int gapTicks = curNote.startTick - (prevNote.startTick + prevNote.lengthTicks);
+                const double gapSec = (gapTicks > 0) ? ticksToSeconds(gapTicks, projectTempo) : 0.0;
+                if (gapTicks >= -20 && gapSec <= 0.025) {
+                    const std::string vowel = core::extractTrailingVowel(prevNote.lyric);
+                    if (!vowel.empty()) key = vowel + " " + consonant;
+                }
+            }
+            if (key.empty()) key = "- " + consonant;
+
+            const core::OtoEntry* vo = cache.findAlias(key, curNote.noteNum);
+            std::shared_ptr<const core::WavData> vwav = vo ? cache.getWav(vo->wavFile) : nullptr;
+            if (vo && vwav) {
+                ScheduledNote vc;
+                vc.origIdx = cur.origIdx;
+                vc.noteTempo = cur.noteTempo;
+                vc.nominalStartSec = cur.nominalStartSec;
+                vc.oto = vo;
+                vc.wav = vwav;
+                // The transition's head must not start before the previous note's own start.
+                const double headroom = (k > 0) ? std::max(0.0, cur.nominalStartSec - (sched[k - 1].actualStartSec + 0.01))
+                                                : std::max(0.0, cur.nominalStartSec);
+                vc.preutterSec = std::min(std::max(0.0, vo->preutteranceMs / 1000.0), headroom);
+                vc.overlapSec = std::max(0.0, vo->overlapMs / 1000.0);
+                vc.durSec = std::max(0.05, cur.preutterSec + 0.02);
+                vc.nominalEndSec = vc.nominalStartSec + vc.durSec;
+                vc.actualStartSec = vc.nominalStartSec - vc.preutterSec;
+                vc.effOverlapSec = vc.overlapSec;
+                out.push_back(std::move(vc));
+            }
+        }
+        out.push_back(sched[k]);
+    }
+    sched = std::move(out);
+}
+
 /// Pass 1 + 2 of rendering: resolves aliases, preutterance/overlap and the actual
 /// start/end of every audible note. Shared by rendering and the UI's transition view.
 std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std::vector<core::Note>& sorted,
@@ -508,6 +566,8 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
         item.effOverlapSec = item.overlapSec;
         sched.push_back(std::move(item));
     }
+
+    insertVcTransitions(sched, sorted, cache, project.tempo);
 
     // Right-to-left resolution of actualEndSec[k], effOverlapSec[k+1], and hasNextOverlap[k]
     bool pruned = true;
