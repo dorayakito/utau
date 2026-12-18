@@ -544,8 +544,11 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
             if (item.preutterSec > availPrevSec && item.preutterSec > 1e-4) {
                 const double scale = availPrevSec / item.preutterSec;
                 item.stpExtraMs = (item.preutterSec - availPrevSec) * 1000.0;
+                // The skipped head (stp) keeps the sample's own timing: the lead-in becomes what fits,
+                // and the crossfade with the previous note is limited to that lead-in instead of
+                // being squeezed. The previous note then keeps sounding until this note starts.
                 item.preutterSec *= scale;
-                item.overlapSec *= scale;
+                item.overlapSec = std::min(item.overlapSec, item.preutterSec);
             }
             if (gapTicks < 0 && item.nominalStartSec - item.preutterSec < sched[k - 1].actualStartSec + 0.01) {
                 item.preutterSec = std::max(0.0, item.nominalStartSec - (sched[k - 1].actualStartSec + 0.01));
