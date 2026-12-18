@@ -88,3 +88,5 @@ ctest --test-dir build --output-on-failure
 ```bash
 ./build/utau-rt
 ```
+
+For development, `scripts/run-latest.sh` rebuilds incrementally and then opens the fresh build. If the build fails, it offers to open the previous binary. You can point a desktop launcher at it.

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=UTAU-RT
+GenericName=Vocal Synthesizer
+GenericName[pt_BR]=Sintetizador de Voz
+Comment=Classic UTAU-style vocal synthesizer for Linux
+Comment[pt_BR]=Sintetizador vocal no estilo UTAU clássico para Linux
+Exec=utau-rt
+Icon=utau-rt
+Terminal=false
+Categories=AudioVideo;Audio;Music;Midi;
+Keywords=utau;vocal;synth;singing;voicebank;
+StartupNotify=true
+StartupWMClass=utau-rt

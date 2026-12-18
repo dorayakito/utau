@@ -212,3 +212,7 @@ install(FILES
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/tainah-rt)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wavtool-yawu/COPYING
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/wavtool-yawu)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/data/utau-rt.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/data/utau-rt.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1FC3F0"/>
+      <stop offset="1" stop-color="#0B5FA8"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="url(#bg)"/>
+  <!-- waveform -->
+  <path d="M36 168 h22 l10 -22 l12 44 l12 -64 l12 84 l12 -56 l10 26 l8 -12 h86"
+        fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="9"
+        stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- eighth note -->
+  <path d="M150 52 v104" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
+  <path d="M150 52 c22 6 44 20 48 46 c-10 -12 -28 -18 -48 -20 z" fill="#FFFFFF"/>
+  <ellipse cx="126" cy="160" rx="30" ry="23" transform="rotate(-22 126 160)" fill="#FFFFFF"/>
+</svg>

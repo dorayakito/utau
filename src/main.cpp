@@ -13,6 +13,8 @@ int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
     app.setApplicationName("utau-rt");
     app.setApplicationVersion("0.1.0");
+    // Matches utau-rt.desktop so the taskbar groups the window under its launcher/icon
+    app.setDesktopFileName("utau-rt");
     app.setStyle("Fusion");
 
     utau::ui::MainWindow window;
