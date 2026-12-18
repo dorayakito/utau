@@ -9,7 +9,6 @@
 
 #include <QMainWindow>
 #include <atomic>
-#include <future>
 #include <thread>
 #include <vector>
 
@@ -27,7 +26,6 @@ class QProgressBar;
 class QSpinBox;
 class QTabWidget;
 class QTimer;
-class WaveformWidget;
 
 namespace utau::ui {
 
@@ -139,15 +137,6 @@ private:
     audio::RenderProgress m_renderProgress; ///< Written by the render thread, polled by the UI
     QProgressBar* m_renderBar = nullptr;
     QTimer* m_renderBarHideTimer = nullptr;
-
-    WaveformWidget* m_waveform = nullptr;
-    QTimer* m_waveDebounce = nullptr;   ///< Coalesces edits before a footer render
-    QTimer* m_wavePoll = nullptr;       ///< Polls the background footer render
-    std::future<audio::RenderResult> m_waveFuture;
-    bool m_waveDirty = false;           ///< An edit arrived while a render was running or playing
-    void refreshWaveform();
-    void startWaveformRender();
-    void pollWaveform();
 
     static constexpr size_t kMaxUndoSteps = 128;
     std::vector<core::Project> m_undoStack;

@@ -136,8 +136,6 @@ add_executable(utau-rt
     src/ui/OtoEditorWidget.cpp
     src/ui/OtoEditorWidget.hpp
     src/ui/PianoRollWidget.cpp
-    src/ui/WaveformWidget.cpp
-    src/ui/WaveformWidget.hpp
     src/ui/PianoRollWidget.hpp
     src/ui/SettingsDialog.cpp
     src/ui/SettingsDialog.hpp
