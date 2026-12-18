@@ -33,6 +33,8 @@ public:
     virtual ~IResampler() = default;
     virtual std::string name() const = 0;
     virtual std::vector<float> resample(const ResampleRequest& req) const = 0;
+    /// True if resample() may run concurrently on several threads (notes rendered in parallel).
+    virtual bool supportsParallel() const { return false; }
 };
 
 /// Tainah engine, built in-tree (src/tainah) and called in-process through its C ABI.
@@ -40,6 +42,7 @@ class TainahResampler final : public IResampler {
 public:
     std::string name() const override { return "Tainah (Native WORLD)"; }
     std::vector<float> resample(const ResampleRequest& req) const override;
+    bool supportsParallel() const override { return true; }
 };
 
 /// Built-in fallback TD-PSOLA resampler using .frq frequency tables.
@@ -47,6 +50,7 @@ class BuiltinResampler final : public IResampler {
 public:
     std::string name() const override { return "UTAU-RT Built-in (TD-PSOLA)"; }
     std::vector<float> resample(const ResampleRequest& req) const override;
+    bool supportsParallel() const override { return true; }
 };
 
 /// Invokes any classic 13-argument UTAU external resampler (native ELF or .exe via Wine).

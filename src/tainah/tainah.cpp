@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <new>
+#include <list>
 #include <unordered_map>
 #include <vector>
 #include <thread>
@@ -35,15 +36,53 @@ std::mutex &cache_mutex() {
     static auto *mtx = new std::mutex();
     return *mtx;
 }
-// Upstream WORLD's randn state is process-global. CheapTrick, D4C and
-// Synthesis reseed and consume it, so overlapping renders can change PCM.
-std::recursive_mutex &world_mutex() {
-    static auto *mtx = new std::recursive_mutex();
-    return *mtx;
-}
-std::unordered_map<uint64_t, std::shared_ptr<const lessAudioModel>> &analysis_cache() {
-    static auto *cache = new std::unordered_map<uint64_t, std::shared_ptr<const lessAudioModel>>();
+// The vendored WORLD keeps its randn state per thread and every entry point reseeds it,
+// so renders run concurrently without changing PCM; no global WORLD lock is needed.
+
+// In-memory analysis cache, bounded by bytes (least recently used evicted first).
+// A WORLD model is ~2 x frames x bins doubles, i.e. several MB per recording.
+constexpr size_t kMemoryCacheBudget = 384ull * 1024 * 1024;
+struct AnalysisCache {
+    struct Entry { std::shared_ptr<const lessAudioModel> model; size_t bytes; std::list<uint64_t>::iterator lru; };
+    std::unordered_map<uint64_t, Entry> entries;
+    std::list<uint64_t> lru; // front = most recently used
+    size_t bytes = 0;
+    std::shared_ptr<const lessAudioModel> find(uint64_t key) {
+        auto it = entries.find(key);
+        if (it == entries.end()) return {};
+        lru.splice(lru.begin(), lru, it->second.lru);
+        return it->second.model;
+    }
+    void put(uint64_t key, std::shared_ptr<const lessAudioModel> model) {
+        if (find(key)) return;
+        const size_t size = sizeof(lessAudioModel) + model->f0.size() * sizeof(double) * (1 + 2 * size_t(model->w_length));
+        lru.push_front(key);
+        entries[key] = Entry{std::move(model), size, lru.begin()};
+        bytes += size;
+        while (bytes > kMemoryCacheBudget && lru.size() > 1) {
+            auto victim = entries.find(lru.back());
+            bytes -= victim->second.bytes;
+            entries.erase(victim);
+            lru.pop_back();
+        }
+    }
+    void clear() { entries.clear(); lru.clear(); bytes = 0; }
+};
+AnalysisCache &analysis_cache() {
+    static auto *cache = new AnalysisCache();
     return *cache;
+}
+// One lock per recording being analysed, so two notes on the same WAV wait for a single
+// analysis while different WAVs are analysed in parallel.
+std::shared_ptr<std::mutex> analysis_key_lock(uint64_t key) {
+    static auto *locks = new std::unordered_map<uint64_t, std::weak_ptr<std::mutex>>();
+    std::lock_guard<std::mutex> lock(cache_mutex());
+    auto &slot = (*locks)[key];
+    auto m = slot.lock();
+    if (!m) { m = std::make_shared<std::mutex>(); slot = m; }
+    if (locks->size() > 4096)
+        for (auto it = locks->begin(); it != locks->end();) it = it->second.expired() ? locks->erase(it) : std::next(it);
+    return m;
 }
 
 namespace fs = std::filesystem;
@@ -78,6 +117,30 @@ template<class T> bool read_value(std::ifstream &stream, T &value) {
 template<class T> void write_value(std::ofstream &stream, const T &value) {
     stream.write(reinterpret_cast<const char *>(&value), sizeof(T));
 }
+// The disk cache is capped; when it grows past the cap the least recently used files
+// (by modification time, refreshed on every hit) are removed down to 80% of it.
+constexpr uint64_t kDiskCacheCap = 2ull * 1024 * 1024 * 1024;
+void prune_disk_cache(const fs::path &directory) {
+    std::error_code ec;
+    struct Item { fs::file_time_type time; uint64_t size; fs::path path; };
+    std::vector<Item> items;
+    uint64_t total = 0;
+    for (const auto &entry : fs::directory_iterator(directory, ec)) {
+        std::error_code fec;
+        const auto name = entry.path().filename().string();
+        if (!entry.is_regular_file(fec) || name.rfind("v2-", 0) != 0 || entry.path().extension() != ".bin") continue;
+        const uint64_t size = entry.file_size(fec);
+        items.push_back({entry.last_write_time(fec), size, entry.path()});
+        total += size;
+    }
+    if (total <= kDiskCacheCap) return;
+    std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.time < b.time; });
+    for (const auto &item : items) {
+        if (total <= kDiskCacheCap / 10 * 8) break;
+        std::error_code rec;
+        if (fs::remove(item.path, rec)) total -= item.size;
+    }
+}
 std::shared_ptr<const lessAudioModel> load_analysis(uint64_t key, uint32_t sample_rate, double frame_period) {
     try {
         auto directory = analysis_cache_dir();
@@ -108,6 +171,8 @@ std::shared_ptr<const lessAudioModel> load_analysis(uint64_t key, uint32_t sampl
         for (const auto &matrix : {&model->spectrogram, &model->aperiodicity})
             for (const auto &row : *matrix)
                 if (!std::all_of(row.begin(), row.end(), [](double x) { return std::isfinite(x) && x >= 0; })) return {};
+        std::error_code touch_ec;  // mark as recently used for the disk cache cap
+        fs::last_write_time(analysis_cache_file(key), fs::file_time_type::clock::now(), touch_ec);
         return model;
     } catch (...) { return {}; }
 }
@@ -134,6 +199,7 @@ void save_analysis(uint64_t key, const lessAudioModel &model) {
         if (!stream) { fs::remove(temporary); return; }
         fs::remove(destination);
         fs::rename(temporary, destination);
+        prune_disk_cache(directory);
     } catch (...) { /* Cache I/O never changes render semantics. */ }
 }
 
@@ -205,11 +271,17 @@ std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o
     std::shared_ptr<const lessAudioModel> cached;
     {
         std::lock_guard<std::mutex> lock(cache_mutex());
-        auto &cache = analysis_cache();
-        auto it = cache.find(key);
-        if (it != cache.end()) cached = it->second;
+        cached = analysis_cache().find(key);
     }
-    if (!cached) cached = load_analysis(key, o->sample_rate, o->frame_period_ms);
+    if (cached) return cached;
+    const auto key_lock = analysis_key_lock(key);
+    std::lock_guard<std::mutex> analysing(*key_lock);
+    {   // Another thread may have finished this recording while we waited.
+        std::lock_guard<std::mutex> lock(cache_mutex());
+        cached = analysis_cache().find(key);
+    }
+    if (cached) return cached;
+    cached = load_analysis(key, o->sample_rate, o->frame_period_ms);
     if (!cached) {
         std::vector<double> input(o->input, o->input + o->input_length);
         lessConfigure config;
@@ -222,7 +294,6 @@ std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o
         if (cancelled(o)) { fail(error, 2, "render cancelled"); status = 2; return {}; }
         lessAudioModel model;
         {
-            std::lock_guard<std::recursive_mutex> world_lock(world_mutex());
             AudioModel analysis(input.data(), static_cast<int>(input.size()), static_cast<int>(o->sample_rate), config);
             model = analysis.GetAudioModel();
         }
@@ -236,11 +307,7 @@ std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o
     }
     {
         std::lock_guard<std::mutex> lock(cache_mutex());
-        auto &cache = analysis_cache();
-        if (cache.size() >= 256 && cache.find(key) == cache.end()) {
-            cache.erase(cache.begin());
-        }
-        cache[key] = cached;
+        analysis_cache().put(key, cached);
     }
     return cached;
 }
@@ -529,7 +596,6 @@ int32_t lt_render(const lt_render_options *o, lt_pcm *out, lt_error *error) {
     }
     if (cancelled(o)) { fail(error, 2, "render cancelled"); return 2; }
     try {
-        std::lock_guard<std::recursive_mutex> world_lock(world_mutex());
         const auto output_length = static_cast<uint64_t>(std::llround(o->duration_ms * o->sample_rate / 1000.0));
         if (!output_length || output_length > INT32_MAX) { fail(error, 1, "requested duration out of range"); return 1; }
         size_t start = 0, end = 0;

@@ -5,7 +5,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <sstream>
+#include <thread>
 
 namespace utau::audio {
 
@@ -574,6 +576,75 @@ RenderResult SynthEngine::renderTrack(
         }
     };
 
+    auto makeRequest = [&](const ScheduledNote& s, double phaseMarginMs) {
+        const auto& note = sorted[s.origIdx];
+        const double neededDurSec = std::max(0.01, s.actualEndSec - s.actualStartSec);
+        ResampleRequest req;
+        req.wavPath = cache.resolveWavPath(s.oto->wavFile);
+        req.wav = s.wav;
+        req.frq = cache.getFrq(s.oto->wavFile, *s.wav);
+        req.oto = *s.oto;
+        req.targetNoteNum = note.noteNum;
+        req.durationMs = neededDurSec * 1000.0 + phaseMarginMs;
+        req.velocity = note.velocity;
+        req.intensity = note.intensity;
+        req.modulation = note.modulation;
+        req.flags = trackFlags + note.flags;
+        req.tempo = s.noteTempo;
+        req.stpMs = note.stpMs + s.stpExtraMs;
+        req.outSampleRate = res.sampleRate;
+        req.f0Method = m_f0Method;
+        req.pitchCurveCents = buildPitchCurveCents(
+            sorted, s.origIdx, originSec + s.actualStartSec,
+            neededDurSec + phaseMarginMs / 1000.0, s.noteTempo, project.mode2);
+        return req;
+    };
+    auto cachedNote = [&](const std::string& key, std::vector<float>& out) {
+        std::lock_guard<std::mutex> lock(m_cacheMutex);
+        if (const auto it = m_noteCache.find(key); it != m_noteCache.end()) { out = it->second; return true; }
+        return false;
+    };
+
+    // Parallel prefetch: resample upcoming notes on worker threads (in note order) while the
+    // loop below stitches them in sequence. Requests are built here on this thread, since the
+    // voicebank cache is not thread-safe. The 22 ms phase margin depends on the stitched result,
+    // so it is predicted; a misprediction only means that note is rendered inline instead.
+    struct Prefetch { std::string key; ResampleRequest req; std::promise<std::vector<float>> promise; std::future<std::vector<float>> result; };
+    std::vector<Prefetch> prefetch;
+    std::vector<std::thread> workers;
+    std::atomic<size_t> nextPrefetch{0};
+    std::atomic<bool> stopPrefetch{false};
+    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    const size_t workerCount = std::min<size_t>(std::min(hw, 8u), sched.size());
+    if (m_resampler->supportsParallel() && workerCount > 1) {
+        prefetch.resize(sched.size());
+        const std::string resName = resamplerName();
+        for (size_t k = 0; k < sched.size(); ++k) {
+            const auto& s = sched[k];
+            if (s.isFallback || s.actualEndSec <= 0.0) continue;
+            const bool overlapGuess = k > 0 && sched[k - 1].actualEndSec > std::max(0.0, s.actualStartSec);
+            prefetch[k].req = makeRequest(s, overlapGuess ? 22.0 : 0.0);
+            prefetch[k].key = makeCacheKey(resName, prefetch[k].req);
+            prefetch[k].result = prefetch[k].promise.get_future();
+        }
+        for (size_t w = 0; w < workerCount; ++w) {
+            workers.emplace_back([&]() {
+                for (size_t k; (k = nextPrefetch.fetch_add(1)) < prefetch.size();) {
+                    auto& p = prefetch[k];
+                    if (p.key.empty()) continue;
+                    std::vector<float> audio;
+                    const bool stop = stopPrefetch.load() || (cancelFlag && cancelFlag->load(std::memory_order_acquire));
+                    if (!stop && !cachedNote(p.key, audio)) audio = m_resampler->resample(p.req);
+                    p.promise.set_value(std::move(audio));
+                }
+            });
+        }
+    }
+    struct JoinWorkers {
+        std::vector<std::thread>& t; std::atomic<bool>& stop;
+        ~JoinWorkers() { stop = true; for (auto& w : t) w.join(); }
+    } joinWorkers{workers, stopPrefetch};
+
     // Pass 2: Synthesis & Stitching
     size_t prevEndSample = 0;
     bool prevTailUnfaded = false;
@@ -608,34 +679,14 @@ RenderResult SynthEngine::renderTrack(
         std::vector<float> noteAudio;
 
         if (!s.isFallback) {
-            ResampleRequest req;
-            req.wavPath = cache.resolveWavPath(s.oto->wavFile);
-            req.wav = s.wav;
-            req.frq = cache.getFrq(s.oto->wavFile, *s.wav);
-            req.oto = *s.oto;
-            req.targetNoteNum = note.noteNum;
-            req.durationMs = neededDurSec * 1000.0 + phaseMarginMs;
-            req.velocity = note.velocity;
-            req.intensity = note.intensity;
-            req.modulation = note.modulation;
-            req.flags = trackFlags + note.flags;
-            req.tempo = s.noteTempo;
-            req.stpMs = reqStpMs;
-            req.outSampleRate = res.sampleRate;
-            req.f0Method = m_f0Method;
-            req.pitchCurveCents = buildPitchCurveCents(
-                sorted, s.origIdx, originSec + s.actualStartSec,
-                neededDurSec + phaseMarginMs / 1000.0, s.noteTempo, project.mode2);
-
+            const ResampleRequest req = makeRequest(s, phaseMarginMs);
             const std::string cacheKey = makeCacheKey(resamplerName(), req);
-            {
-                std::lock_guard<std::mutex> lock(m_cacheMutex);
-                if (const auto it = m_noteCache.find(cacheKey); it != m_noteCache.end()) {
-                    noteAudio = it->second;
-                }
+            const bool wasCached = cachedNote(cacheKey, noteAudio);
+            if (noteAudio.empty() && k < prefetch.size() && prefetch[k].key == cacheKey) {
+                noteAudio = prefetch[k].result.get();
             }
-            if (noteAudio.empty()) {
-                noteAudio = m_resampler->resample(req);
+            if (noteAudio.empty()) noteAudio = m_resampler->resample(req);
+            if (!wasCached) {
                 if (!noteAudio.empty()) {
                     std::lock_guard<std::mutex> lock(m_cacheMutex);
                     constexpr size_t kMaxCachedNotes = 512;

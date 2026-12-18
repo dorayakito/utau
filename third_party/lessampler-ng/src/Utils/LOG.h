@@ -151,7 +151,10 @@ public:
 
     void operator=(Yall const &) = delete;
 
+    static std::mutex &RegistryMutex() { static std::mutex m; return m; }
+
     static Yall_Instance &GetYall(Yall_LEVEL logLevel) {
+        std::lock_guard<std::mutex> lock(RegistryMutex());
         auto it = GetInstance().yall_inst.find(logLevel);
         if (it == GetInstance().yall_inst.end()) {
             auto *logger = new Yall_Instance(logLevel);
@@ -162,6 +165,7 @@ public:
     };
 
     static Yall_Debug_Instance &GetDebugYall(Yall_LEVEL logLevel, const std::string &FILE, const std::string &FUNC, int LINE) {
+        std::lock_guard<std::mutex> lock(RegistryMutex());
         auto it = GetDebugInstance().yall_debug_inst.find(logLevel);
         if (it == GetDebugInstance().yall_debug_inst.end()) {
             auto *logger = new Yall_Debug_Instance(logLevel);
@@ -197,10 +201,17 @@ private:
 #define YALL_FUNC_        __func__
 #endif
 
+#if LESSAMPLER_VERBOSE
 #define YALL_DUMP_        Yall::GetDebugYall(Yall_LEVEL::LOG_DUMP, __FILE__, YALL_FUNC_, __LINE__)
 #define YALL_DEBUG_       Yall::GetDebugYall(Yall_LEVEL::LOG_DEBUG, __FILE__, YALL_FUNC_, __LINE__)
 #define YALL_OK_          Yall::GetYall(Yall_LEVEL::LOG_OK)
 #define YALL_EVAL_        Yall::GetYall(Yall_LEVEL::LOG_EVAL)
+#else // UTAU-RT: quiet build; the message expression is never evaluated
+#define YALL_DUMP_        if (true) {} else Yall::GetDebugYall(Yall_LEVEL::LOG_DUMP, __FILE__, YALL_FUNC_, __LINE__)
+#define YALL_DEBUG_       if (true) {} else Yall::GetDebugYall(Yall_LEVEL::LOG_DEBUG, __FILE__, YALL_FUNC_, __LINE__)
+#define YALL_OK_          if (true) {} else Yall::GetYall(Yall_LEVEL::LOG_OK)
+#define YALL_EVAL_        if (true) {} else Yall::GetYall(Yall_LEVEL::LOG_EVAL)
+#endif
 #define YALL_INFO_        Yall::GetYall(Yall_LEVEL::LOG_INFO)
 #define YALL_WARN_        Yall::GetYall(Yall_LEVEL::LOG_WARN)
 #define YALL_ERROR_       Yall::GetYall(Yall_LEVEL::LOG_ERROR)

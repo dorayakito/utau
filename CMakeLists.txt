@@ -32,7 +32,7 @@ add_library(world_core STATIC ${UTAU_WORLD_SOURCES})
 target_include_directories(world_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/src)
 # No LTO for WORLD: avoids a GCC false-positive -Wstringop-overflow in dio.cpp at link time
 set_target_properties(world_core PROPERTIES POSITION_INDEPENDENT_CODE ON INTERPROCEDURAL_OPTIMIZATION OFF)
-target_compile_options(world_core PRIVATE -w $<$<NOT:$<CONFIG:Debug>>:-O2>)
+target_compile_options(world_core PRIVATE -w $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
 set(UTAU_LESS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lessampler-ng)
 add_library(tainah_engine STATIC
@@ -55,7 +55,7 @@ set_source_files_properties(
     ${UTAU_LESS_DIR}/src/AudioModel/Synthesis/Synthesis.cpp
     ${UTAU_LESS_DIR}/src/AudioModel/WorldModule/WorldModule.cpp
     PROPERTIES COMPILE_OPTIONS "-w")
-target_compile_options(tainah_engine PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O2>)
+target_compile_options(tainah_engine PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
 add_library(utau_core STATIC
     src/core/Encoding.cpp
