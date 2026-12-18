@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <future>
 #include <sstream>
 #include <thread>
@@ -112,11 +113,30 @@ std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes
 std::vector<int> buildPitchCurveCents(const std::vector<core::Note>& sortedNotes, size_t noteIndex,
                                       double startSec, double durationSec, double tempo, bool mode2) {
     const core::Note& note = sortedNotes[noteIndex];
+
+    // The pitch a note draws before its own start (portamento in, control points before PBS) is
+    // part of the NEXT note, and it lies inside this note's span. Once that next note's window
+    // begins, its curve is what sounds, as the piano roll shows it. Rests are skipped.
+    size_t nextIdx = noteIndex + 1;
+    while (nextIdx < sortedNotes.size() &&
+           (sortedNotes[nextIdx].lyric == "R" || sortedNotes[nextIdx].lyric == "r")) {
+        ++nextIdx;
+    }
+    const bool hasNext = mode2 && nextIdx < sortedNotes.size();
+    double nextWindowStartSec = std::numeric_limits<double>::infinity();
+    if (hasNext) {
+        double minMs = 0.0, maxMs = 0.0;
+        core::pitchCurveExtentMs(sortedNotes, nextIdx, tempo, mode2, minMs, maxMs);
+        const core::Note& nn = sortedNotes[nextIdx];
+        nextWindowStartSec = ticksToSeconds(nn.startTick, nn.tempoOverride.value_or(tempo)) + minMs / 1000.0;
+    }
+
     const size_t steps = static_cast<size_t>(std::max(1.0, std::ceil((durationSec * 1000.0) / 5.0)));
     std::vector<int> curve(steps, 0);
     for (size_t i = 0; i < steps; ++i) {
         const double tSec = startSec + static_cast<double>(i) * 0.005;
-        const double pitch = core::evaluatePitchAtTime(sortedNotes, noteIndex, tSec, tempo, mode2);
+        const size_t owner = (hasNext && tSec >= nextWindowStartSec) ? nextIdx : noteIndex;
+        const double pitch = core::evaluatePitchAtTime(sortedNotes, owner, tSec, tempo, mode2);
         curve[i] = static_cast<int>(std::round((pitch - note.noteNum) * 100.0));
     }
     return curve;
