@@ -1151,6 +1151,97 @@ private slots:
         QCOMPARE(cancelledChunks, 0);
     }
 
+    void testEnvelopeUtauSemantics() {
+        using namespace utau::core;
+        // Default "0,5,35,0,100,100,0": 5 ms fade-in, 35 ms fade-out measured from the end
+        const Envelope def{};
+        const double dur = 0.5;
+        QCOMPARE(evaluateEnvelopeAtTime(def, 0.0, dur), 0.0);
+        QCOMPARE(evaluateEnvelopeAtTime(def, 0.005, dur), 1.0);
+        QCOMPARE(evaluateEnvelopeAtTime(def, 0.250, dur), 1.0);
+        QVERIFY(std::abs(evaluateEnvelopeAtTime(def, dur - 0.0175, dur) - 0.5) < 0.02); // mid fade-out
+        QCOMPARE(evaluateEnvelopeAtTime(def, dur, dur), 0.0);
+
+        // p4 counts from the end, p3 back from p4, p5 adds a point after p2
+        Envelope e;
+        e.p1 = 10; e.p2 = 20; e.p5 = 30; e.p3 = 40; e.p4 = 50;
+        e.v1 = 50; e.v2 = 100; e.v5 = 80; e.v3 = 60; e.v4 = 20;
+        const auto pts = envelopePoints(e, 500.0);
+        QCOMPARE(pts[1].timeMs, 10.0);
+        QCOMPARE(pts[2].timeMs, 30.0);
+        QCOMPARE(pts[3].timeMs, 60.0);
+        QCOMPARE(pts[4].timeMs, 410.0);
+        QCOMPARE(pts[5].timeMs, 450.0);
+        QCOMPARE(pts[3].value, 0.8);
+        QVERIFY(std::abs(evaluateEnvelopeAtTime(e, 0.060, dur) - 0.8) < 1e-9);
+        QVERIFY(std::abs(evaluateEnvelopeAtTime(e, 0.450, dur) - 0.2) < 1e-9);
+    }
+
+    void testCrossfadeTimingsAndExplicitOverlap() {
+        const std::string vbDir = "/home/saturno/utau-rt/cantores/demo_vb";
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(vbDir, vb));
+        utau::audio::SynthEngine synth;
+
+        utau::core::Project proj;
+        auto& notes = proj.activeTrack().notes;
+        const char* lyrics[] = {"a", "ka", "ki", "o"};
+        for (int i = 0; i < 4; ++i) {
+            utau::core::Note n;
+            n.id = i + 1;
+            n.startTick = i * 480;
+            n.lengthTicks = 480;
+            n.noteNum = 60;
+            n.lyric = lyrics[i];
+            notes.push_back(n);
+        }
+
+        auto timings = synth.computeNoteTimings(proj, notes, cache);
+        QCOMPARE(timings.size(), size_t(4));
+        QCOMPARE(timings[0].prevNoteId, -1);
+        for (size_t k = 1; k < timings.size(); ++k) {
+            const auto& t = timings[k];
+            QCOMPARE(t.prevNoteId, static_cast<int>(k));
+            QVERIFY2(t.crossfadeInSec >= 0.005 - 1e-9, qPrintable(QString::number(t.crossfadeInSec)));
+            // Crossfade never reaches past the incoming note's grid start
+            QVERIFY(t.actualStartSec + t.crossfadeInSec <= t.nominalStartSec + 1e-9);
+            // Previous note's audio ends exactly where the crossfade ends
+            QVERIFY(std::abs(timings[k - 1].actualEndSec - (t.actualStartSec + t.crossfadeInSec)) < 1e-9);
+            // Automatic floor: at least min(30 ms, 80% preutterance) when the oto overlap is short
+            QVERIFY(t.crossfadeInSec + 1e-9 >= std::min(0.030, 0.8 * t.preutterSec));
+        }
+
+        // Explicit VoiceOverlap is honoured and flagged
+        notes[2].voiceOverlapOverrideMs = 12.0;
+        timings = synth.computeNoteTimings(proj, notes, cache);
+        QVERIFY(timings[2].explicitOverlap);
+        QVERIFY(std::abs(timings[2].crossfadeInSec - 0.012) < 1e-6);
+
+        // No volume hole in the middle of a crossfade (double-fade regression): shaping the
+        // envelopes over the whole crossfade (as ACPT / Link do) must not dent the transition,
+        // since the equal-power crossfade already shapes it.
+        const auto& t1 = timings[1];
+        const double xfMs = t1.crossfadeInSec * 1000.0;
+        const size_t mid = msToSamples((t1.actualStartSec + t1.crossfadeInSec * 0.5) * 1000.0);
+        const auto midRmsOf = [&](const utau::core::Project& pr) {
+            synth.clearCache();
+            const auto r = renderMono(synth, pr, cache);
+            return rmsWindow(r.samples, mid - msToSamples(3.0), msToSamples(6.0));
+        };
+        const float plainMid = midRmsOf(proj);
+        notes[1].envelope.p1 = 0.0;
+        notes[1].envelope.p2 = xfMs;
+        notes[1].envelope.v1 = 0.0;
+        notes[0].envelope.p3 = xfMs;
+        notes[0].envelope.p4 = 0.0;
+        notes[0].envelope.v4 = 0.0;
+        const float linkedMid = midRmsOf(proj);
+        QVERIFY2(plainMid > 1e-4f, "crossfade region is silent");
+        QVERIFY2(linkedMid > 0.85f * plainMid,
+                 qPrintable(QString("crossfade mid linked=%1 plain=%2").arg(linkedMid).arg(plainMid)));
+    }
+
     void testRenderProgressReachesTotal() {
         using namespace utau;
         core::Project proj;

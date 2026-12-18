@@ -485,6 +485,7 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
 
     drawGrid(p, gridArea);
     drawNotes(p, gridArea);
+    drawCrossfades(p, gridArea);
     drawPitchCurves(p, gridArea);
     drawNoteLabels(p, gridArea);
     drawPlayhead(p, gridArea, rulerArea);
@@ -684,25 +685,14 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
         if (r.width() >= 12 && note.lyric != "R" && note.lyric != "r") {
             const double noteTempo = note.tempoOverride.value_or(m_tempo);
             const double durSec = std::max(0.01, (static_cast<double>(note.lengthTicks) / core::kTicksPerBeat) * (60.0 / std::max(20.0, noteTempo)));
-            const auto& env = note.envelope;
             const double durMs = durSec * 1000.0;
-            std::array<double, 7> tMs = {
-                0.0,
-                std::clamp(env.p1, 0.0, durMs),
-                std::clamp(env.p1 + env.p2, 0.0, durMs),
-                std::clamp(env.p1 + env.p2 + env.p3, 0.0, durMs),
-                std::clamp(durMs - env.p4 - env.p5, 0.0, durMs),
-                std::clamp(durMs - env.p4, 0.0, durMs),
-                durMs
-            };
-            std::sort(tMs.begin(), tMs.end());
+            const auto pts = core::envelopePoints(note.envelope, durMs);
             QPolygonF envPoly;
-            envPoly.reserve(7);
-            for (double tm : tMs) {
-                const double frac = (durMs > 1e-6) ? (tm / durMs) : 0.0;
-                const double val = core::evaluateEnvelopeAtTime(env, frac * durSec, durSec);
+            envPoly.reserve(static_cast<int>(pts.size()));
+            for (const auto& pt : pts) {
+                const double frac = std::clamp(pt.timeMs / std::max(1e-6, durMs), 0.0, 1.0);
                 const double x = r.left() + frac * r.width();
-                const double y = r.bottom() - std::clamp(val, 0.0, 1.0) * (r.height() - 2) - 1.0;
+                const double y = r.bottom() - std::clamp(pt.value, 0.0, 1.0) * (r.height() - 2) - 1.0;
                 envPoly.append(QPointF(x, y));
             }
             QColor envCol(50, 75, 100, static_cast<int>(std::round(135.0 * activeOp)));
@@ -884,6 +874,19 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
             p.setRenderHint(QPainter::Antialiasing, true);
             p.setPen(QPen(selected ? QColor(36, 130, 195) : QColor(115, 165, 195), 2.0));
             p.drawPath(envPath);
+
+            // Draggable envelope points (p1, p2, p5, p3, p4)
+            if (x2 - x1 >= 24 && note.lyric != "R" && note.lyric != "r") {
+                p.setPen(QPen(QColor(20, 70, 110), 1.0));
+                for (int idx = 1; idx <= 5; ++idx) {
+                    const QPointF hp = envelopeHandlePos(note, idx);
+                    const bool active = (m_dragMode == DragMode::EnvelopePoint && m_dragNoteId == note.id &&
+                                         m_dragPointIdx == idx);
+                    p.setBrush(active ? QColor(225, 30, 175)
+                                      : (selected ? QColor(36, 130, 195) : QColor(255, 255, 255)));
+                    p.drawRect(QRectF(hp.x() - 3, hp.y() - 3, 6, 6));
+                }
+            }
         }
     } else if (m_paramMode == ParamMode::PitchBend) {
         const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
@@ -974,6 +977,215 @@ void PianoRollWidget::drawPlayhead(QPainter& p, const QRect& gridArea, const QRe
     p.drawLine(x, rulerArea.top(), x, gridArea.bottom());
 }
 
+// ---------------------------------------------------------------------------
+// Crossfades & envelope editing
+// ---------------------------------------------------------------------------
+
+namespace {
+constexpr int kHandleRadius = 5;
+constexpr int kAdjacencyTicks = 10; ///< Notes this close are treated as connected
+} // namespace
+
+void PianoRollWidget::setCrossfades(std::vector<Crossfade> crossfades) {
+    if (m_dragMode == DragMode::Crossfade) return; // keep the live drag preview
+    m_crossfades = std::move(crossfades);
+    update();
+}
+
+double PianoRollWidget::tickToXF(double tick) const {
+    const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+    return kKeyWidth + tick * pxPerTick - m_scrollX;
+}
+
+double PianoRollWidget::xToTickF(double x) const {
+    const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+    return (x - kKeyWidth + m_scrollX) / pxPerTick;
+}
+
+double PianoRollWidget::ticksToMs(double ticks) const {
+    return ticks * 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
+}
+
+double PianoRollWidget::noteDurMs(const core::Note& note) const {
+    return std::max(1.0, ticksToMs(note.lengthTicks));
+}
+
+QRect PianoRollWidget::paramLaneRect() const {
+    const int gridBottom = viewportHeight() - kParamLaneHeight;
+    return QRect(kKeyWidth, gridBottom, viewportWidth() - kKeyWidth, kParamLaneHeight);
+}
+
+// Lane mapping shared by drawing and editing: 0..150% spans the lane height.
+QPointF PianoRollWidget::envelopeHandlePos(const core::Note& note, int pointIdx) const {
+    const QRect area = paramLaneRect();
+    const double durMs = noteDurMs(note);
+    const auto pts = core::envelopePoints(note.envelope, durMs);
+    const auto& pt = pts[static_cast<size_t>(std::clamp(pointIdx, 0, 6))];
+    const double x1 = tickToXF(note.startTick);
+    const double x2 = tickToXF(note.startTick + note.lengthTicks);
+    const double frac = std::clamp(pt.timeMs / durMs, 0.0, 1.0);
+    const double y = area.bottom() - 4 - (std::clamp(pt.value, 0.0, 1.5) / 1.5) * (area.height() - 10);
+    return QPointF(x1 + frac * (x2 - x1), y);
+}
+
+bool PianoRollWidget::hitTestEnvelopePoint(const QPoint& pos, int& outNoteId, int& outPointIdx) const {
+    double best = kHandleRadius + 2.0;
+    outNoteId = -1;
+    outPointIdx = -1;
+    for (const auto& n : m_notes) {
+        if (n.lyric == "R" || n.lyric == "r") continue;
+        for (int idx = 1; idx <= 5; ++idx) {
+            const QPointF hp = envelopeHandlePos(n, idx);
+            const double d = std::hypot(hp.x() - pos.x(), hp.y() - pos.y());
+            if (d < best) {
+                best = d;
+                outNoteId = n.id;
+                outPointIdx = idx;
+            }
+        }
+    }
+    return outNoteId >= 0;
+}
+
+int PianoRollWidget::hitTestCrossfadeHandle(const QPoint& pos) const {
+    for (size_t i = 0; i < m_crossfades.size(); ++i) {
+        const auto& xf = m_crossfades[i];
+        const auto* next = const_cast<PianoRollWidget*>(this)->findNoteById(xf.nextNoteId);
+        if (!next) continue;
+        const double hx = tickToXF(xf.endTick);
+        const double hy = noteToY(next->noteNum) + 1;
+        if (std::abs(hx - pos.x()) <= kHandleRadius + 2 && std::abs(hy - pos.y()) <= kHandleRadius + 2) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+core::Note* PianoRollWidget::adjacentNote(const core::Note& note, bool next) {
+    core::Note* best = nullptr;
+    for (auto& n : m_notes) {
+        if (n.id == note.id || n.lyric == "R" || n.lyric == "r") continue;
+        const int gap = next ? n.startTick - (note.startTick + note.lengthTicks)
+                             : note.startTick - (n.startTick + n.lengthTicks);
+        if (std::abs(gap) <= kAdjacencyTicks) {
+            if (!best || (next ? n.startTick < best->startTick : n.startTick > best->startTick)) best = &n;
+        }
+    }
+    return best;
+}
+
+void PianoRollWidget::setEnvelopePointFromPos(core::Note& note, int pointIdx, const QPoint& pos) {
+    const QRect area = paramLaneRect();
+    const double durMs = noteDurMs(note);
+    const double x1 = tickToXF(note.startTick);
+    const double x2 = tickToXF(note.startTick + note.lengthTicks);
+    const double tMs = std::clamp((pos.x() - x1) / std::max(1.0, x2 - x1), 0.0, 1.0) * durMs;
+    const double pct = std::clamp((area.bottom() - 4.0 - pos.y()) / std::max(1, area.height() - 10) * 150.0,
+                                  0.0, 150.0);
+    auto& e = note.envelope;
+    switch (pointIdx) {
+    case 1: e.p1 = tMs; e.v1 = pct; break;
+    case 2: e.p2 = std::max(0.0, tMs - e.p1); e.v2 = pct; break;
+    case 3: e.p5 = std::max(0.0, tMs - e.p1 - e.p2); e.v5 = pct; break;
+    case 4: e.p3 = std::max(0.0, (durMs - e.p4) - tMs); e.v3 = pct; break;
+    case 5: e.p4 = std::max(0.0, durMs - tMs); e.v4 = pct; break;
+    default: break;
+    }
+}
+
+// Link: a note's fade-out (points 4/5) and the next note's fade-in (points 2/1) mirror
+// each other, so both sides of the junction form one continuous crossfade.
+void PianoRollWidget::linkEnvelopeNeighbors(const core::Note& edited, int pointIdx) {
+    if (!m_envelopeLink) return;
+    if (pointIdx == 4 || pointIdx == 5) {
+        if (auto* nxt = adjacentNote(edited, true)) {
+            nxt->envelope.p1 = edited.envelope.p4;
+            nxt->envelope.v1 = edited.envelope.v4;
+            nxt->envelope.p2 = edited.envelope.p3;
+            nxt->envelope.v2 = edited.envelope.v3;
+        }
+    } else if (pointIdx == 1 || pointIdx == 2) {
+        if (auto* prv = adjacentNote(edited, false)) {
+            prv->envelope.p4 = edited.envelope.p1;
+            prv->envelope.v4 = edited.envelope.v1;
+            prv->envelope.p3 = edited.envelope.p2;
+            prv->envelope.v3 = edited.envelope.v2;
+        }
+    }
+}
+
+void PianoRollWidget::setCrossfadeLength(int crossfadeIdx, double lengthMs) {
+    if (crossfadeIdx < 0 || crossfadeIdx >= static_cast<int>(m_crossfades.size())) return;
+    auto& xf = m_crossfades[static_cast<size_t>(crossfadeIdx)];
+    auto* next = findNoteById(xf.nextNoteId);
+    if (!next) return;
+    const double ms = std::clamp(lengthMs, 0.0, noteDurMs(*next) * 0.75);
+    next->voiceOverlapOverrideMs = ms;
+    xf.explicitLength = true;
+    xf.endTick = xf.startTick + ms * (std::max(20.0, m_tempo) * core::kTicksPerBeat) / 60000.0;
+    if (m_envelopeLink) {
+        next->envelope.p1 = 0.0;
+        next->envelope.p2 = ms;
+        if (auto* prev = findNoteById(xf.prevNoteId)) {
+            prev->envelope.p4 = 0.0;
+            prev->envelope.p3 = ms;
+        }
+    }
+}
+
+void PianoRollWidget::drawCrossfades(QPainter& p, const QRect& area) {
+    if (m_crossfades.empty()) return;
+    p.save();
+    p.setClipRect(area);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    const double op = std::clamp(m_activeTrackOpacity, 0.1, 1.0);
+
+    for (const auto& xf : m_crossfades) {
+        const auto* prev = findNoteById(xf.prevNoteId);
+        const auto* next = findNoteById(xf.nextNoteId);
+        if (!prev || !next || xf.endTick <= xf.startTick) continue;
+        const double x1 = tickToXF(xf.startTick);
+        const double x2 = std::max(x1 + 2.0, tickToXF(xf.endTick));
+        if (x2 < area.left() || x1 > area.right()) continue;
+
+        const QColor line = xf.explicitLength ? QColor(214, 102, 20) : QColor(232, 150, 60);
+        QColor fill = line;
+        fill.setAlpha(static_cast<int>(55 * op));
+
+        const double prevTop = noteToY(prev->noteNum) + 1, prevBot = prevTop + m_rowHeight - 2;
+        const double nextTop = noteToY(next->noteNum) + 1, nextBot = nextTop + m_rowHeight - 2;
+
+        // Outgoing note fades out (top -> bottom), incoming fades in (bottom -> top)
+        const QPolygonF outShape({QPointF(x1, prevTop), QPointF(x2, prevBot), QPointF(x1, prevBot)});
+        const QPolygonF inShape({QPointF(x1, nextBot), QPointF(x2, nextTop), QPointF(x2, nextBot)});
+        p.setPen(Qt::NoPen);
+        p.setBrush(fill);
+        p.drawPolygon(outShape);
+        p.drawPolygon(inShape);
+
+        p.setPen(QPen(line, 1.4));
+        p.drawLine(QPointF(x1, prevTop), QPointF(x2, prevBot));
+        p.drawLine(QPointF(x1, nextBot), QPointF(x2, nextTop));
+        p.setPen(QPen(line, 1.0, Qt::DotLine));
+        p.drawLine(QPointF(x1, std::min(prevTop, nextTop)), QPointF(x1, std::max(prevBot, nextBot)));
+
+        // Drag handle at the crossfade end, on the incoming note's top edge
+        const QPointF h(x2, nextTop);
+        const QPolygonF diamond({h + QPointF(0, -kHandleRadius), h + QPointF(kHandleRadius, 0),
+                                 h + QPointF(0, kHandleRadius), h + QPointF(-kHandleRadius, 0)});
+        p.setPen(QPen(QColor(90, 45, 10), 1.0));
+        p.setBrush(line);
+        p.drawPolygon(diamond);
+
+        if (m_dragMode == DragMode::Crossfade) {
+            p.setPen(QColor(90, 45, 10));
+            p.drawText(QPointF(x2 + 7, nextTop + 4),
+                       QString("%1 ms").arg(std::lround(ticksToMs(xf.endTick - xf.startTick))));
+        }
+    }
+    p.restore();
+}
+
 void PianoRollWidget::mousePressEvent(QMouseEvent* event) {
     const QPoint pos = event->pos();
     const int gridBottom = viewportHeight() - kParamLaneHeight;
@@ -997,8 +1209,49 @@ void PianoRollWidget::mousePressEvent(QMouseEvent* event) {
         if (m_paramMode != ParamMode::Envelope) {
             m_dragMode = DragMode::ParamEdit;
             mouseMoveEvent(event);
+        } else {
+            int envNoteId = -1, envIdx = -1;
+            if (hitTestEnvelopePoint(pos, envNoteId, envIdx)) {
+                m_dragMode = DragMode::EnvelopePoint;
+                m_dragNoteId = envNoteId;
+                m_dragPointIdx = envIdx;
+                m_selectedNoteId = envNoteId;
+                m_selectedIds = {envNoteId};
+                emit noteSelected(envNoteId);
+                update();
+            }
         }
         return;
+    }
+
+    // Crossfade handle: drag to set the transition length; right-click for options
+    if (const int xfIdx = hitTestCrossfadeHandle(pos); xfIdx >= 0) {
+        if (event->button() == Qt::LeftButton) {
+            m_dragMode = DragMode::Crossfade;
+            m_dragCrossfadeIdx = xfIdx;
+            update();
+            return;
+        }
+        if (event->button() == Qt::RightButton) {
+            const int nextId = m_crossfades[static_cast<size_t>(xfIdx)].nextNoteId;
+            QMenu menu(this);
+            menu.addAction("Reset Crossfade to oto.ini", [this, nextId]() {
+                if (auto* n = findNoteById(nextId)) {
+                    n->voiceOverlapOverrideMs.reset();
+                    emit notesChanged();
+                    update();
+                }
+            });
+            menu.addAction("Hard Cut (5 ms)", [this, nextId]() {
+                if (auto* n = findNoteById(nextId)) {
+                    n->voiceOverlapOverrideMs = 5.0;
+                    emit notesChanged();
+                    update();
+                }
+            });
+            menu.exec(mapToGlobal(pos));
+            return;
+        }
     }
 
     if (pos.x() < kKeyWidth || pos.y() < kRulerHeight || pos.y() >= gridBottom) {
@@ -1183,6 +1436,7 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
         m_dragMode = DragMode::None;
         m_dragNoteId = -1;
         m_dragPointIdx = -1;
+        m_dragCrossfadeIdx = -1;
         m_lastPitchIdx = -1;
         m_dragModified = false;
         setCursor(m_tool == EditTool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
@@ -1195,7 +1449,13 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
         int ptId = -1, ptIdx = -1;
         bool onRightEdge = false;
         const int hitId = hitTestNote(pos, onRightEdge);
-        if (hitTestPitchPoint(pos, ptId, ptIdx)) {
+        int envId = -1, envIdx = -1;
+        if (hitTestCrossfadeHandle(pos) >= 0) {
+            setCursor(Qt::SizeHorCursor);
+        } else if (pos.y() >= gridBottom && m_paramMode == ParamMode::Envelope &&
+                   hitTestEnvelopePoint(pos, envId, envIdx)) {
+            setCursor(Qt::SizeAllCursor);
+        } else if (hitTestPitchPoint(pos, ptId, ptIdx)) {
             setCursor(Qt::PointingHandCursor);
         } else if (hitId >= 0 && onRightEdge) {
             setCursor(Qt::SizeHorCursor);
@@ -1204,6 +1464,26 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
         } else {
             setCursor(m_tool == EditTool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
         }
+        return;
+    }
+
+    if (m_dragMode == DragMode::Crossfade) {
+        if (m_dragCrossfadeIdx >= 0 && m_dragCrossfadeIdx < static_cast<int>(m_crossfades.size())) {
+            const auto& xf = m_crossfades[static_cast<size_t>(m_dragCrossfadeIdx)];
+            setCrossfadeLength(m_dragCrossfadeIdx, ticksToMs(std::max(0.0, xToTickF(pos.x()) - xf.startTick)));
+            m_dragModified = true;
+        }
+        update();
+        return;
+    }
+
+    if (m_dragMode == DragMode::EnvelopePoint) {
+        if (auto* n = findNoteById(m_dragNoteId)) {
+            setEnvelopePointFromPos(*n, m_dragPointIdx, pos);
+            linkEnvelopeNeighbors(*n, m_dragPointIdx);
+            m_dragModified = true;
+        }
+        update();
         return;
     }
 
@@ -1376,6 +1656,7 @@ void PianoRollWidget::mouseReleaseEvent(QMouseEvent* /*event*/) {
         m_dragMode = DragMode::None;
         m_dragNoteId = -1;
         m_dragPointIdx = -1;
+        m_dragCrossfadeIdx = -1;
         m_lastPitchIdx = -1;
         m_dragModified = false;
         if (wasModified) {

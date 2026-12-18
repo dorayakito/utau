@@ -48,6 +48,7 @@ MainWindow::MainWindow(QWidget* parent)
     setupToolBar();
     setupCentralUi();
     setupRenderProgressBar();
+    m_pianoRoll->setEnvelopeLink(m_settings.envelopeLink);
     setupShortcuts();
     applySettings();
     scanSingersFolder();
@@ -204,50 +205,31 @@ void MainWindow::applyAutoCrossfade() {
     auto notes = m_pianoRoll->notes();
     if (notes.size() < 2) return;
 
-    // Sort indices by startTick so crossfade pairs follow musical order
-    std::vector<size_t> order(notes.size());
-    for (size_t i = 0; i < notes.size(); ++i) order[i] = i;
-    std::stable_sort(order.begin(), order.end(), [&notes](size_t a, size_t b) {
-        return notes[a].startTick < notes[b].startTick;
-    });
-
+    // Shape both envelopes over the crossfade the engine will actually render.
+    const auto timings = m_synth.computeNoteTimings(m_project, notes, m_vbCache);
     const auto& selIds = m_pianoRoll->selectedNoteIds();
     const bool onlySelected = !selIds.empty();
+    auto findNote = [&notes](int id) -> core::Note* {
+        for (auto& n : notes) if (n.id == id) return &n;
+        return nullptr;
+    };
+
     int appliedCount = 0;
-
-    for (size_t k = 1; k < order.size(); ++k) {
-        auto& prev = notes[order[k - 1]];
-        auto& cur = notes[order[k]];
-        if (onlySelected && selIds.count(cur.id) == 0 && selIds.count(prev.id) == 0) {
-            continue;
-        }
-        if (prev.lyric == "R" || prev.lyric == "r" || prev.lyric.empty() ||
-            cur.lyric == "R" || cur.lyric == "r" || cur.lyric.empty()) {
-            continue;
-        }
-        const int gapTicks = cur.startTick - (prev.startTick + prev.lengthTicks);
-        if (gapTicks > 20) continue; // Only crossfade touching/adjacent notes
-
-        const auto* oto = m_vbCache.findOto(cur.lyric, cur.noteNum, prev.lyric);
-        double ovlMs = cur.voiceOverlapOverrideMs.value_or(oto ? std::max(5.0, oto->overlapMs) : 20.0);
-        const double preMs = cur.preUtteranceOverrideMs.value_or(oto ? std::max(0.0, oto->preutteranceMs) : 0.0);
-
-        // Legacy UTAU short-note proportional clamping
-        const double prevTempo = prev.tempoOverride.value_or(m_project.tempo);
-        const double prevDurMs = (static_cast<double>(prev.lengthTicks) / core::kTicksPerBeat) * (60000.0 / std::max(20.0, prevTempo));
-        const double availMs = std::max(5.0, prevDurMs * 0.5);
-        if (preMs > availMs && preMs > 1e-3) {
-            const double scale = availMs / preMs;
-            ovlMs *= scale;
-        }
-        ovlMs = std::clamp(ovlMs, 5.0, std::max(5.0, prevDurMs * 0.6));
-
-        cur.envelope.p1 = 0.0;
-        cur.envelope.p2 = ovlMs;
-        cur.envelope.v1 = 0.0;
-        cur.envelope.v2 = 100.0;
-        prev.envelope.p4 = ovlMs;
-        prev.envelope.v4 = 0.0;
+    for (const auto& t : timings) {
+        if (t.prevNoteId < 0 || t.crossfadeInSec <= 0.0) continue;
+        if (onlySelected && selIds.count(t.noteId) == 0 && selIds.count(t.prevNoteId) == 0) continue;
+        core::Note* prev = findNote(t.prevNoteId);
+        core::Note* cur = findNote(t.noteId);
+        if (!prev || !cur) continue;
+        const double ovlMs = t.crossfadeInSec * 1000.0;
+        cur->envelope.p1 = 0.0;
+        cur->envelope.p2 = ovlMs;
+        cur->envelope.v1 = 0.0;
+        cur->envelope.v2 = 100.0;
+        prev->envelope.p4 = 0.0;
+        prev->envelope.p3 = ovlMs;
+        prev->envelope.v3 = 100.0;
+        prev->envelope.v4 = 0.0;
         ++appliedCount;
     }
     m_pianoRoll->setNotes(std::move(notes));
@@ -306,6 +288,7 @@ void MainWindow::onLoadOtoIni() {
     m_vbCache.setVoicebank(m_voicebank);
     m_synth.clearCache();
     refreshOtoList();
+    refreshCrossfades();
     statusBar()->showMessage(QString("Loaded %1 oto.ini entries").arg(m_voicebank.entries.size()));
 }
 
@@ -373,6 +356,7 @@ void MainWindow::loadVoicebankDirectory(const QString& dir) {
     m_settings.lastVoicebankDir = dir;
     m_settings.save();
     refreshOtoList();
+    refreshCrossfades();
     statusBar()->showMessage(QString("Voicebank '%1' loaded (%2 entries)")
                                  .arg(QString::fromStdString(m_voicebank.name))
                                  .arg(m_voicebank.entries.size()));
@@ -468,8 +452,26 @@ void MainWindow::onNoteSelected(int noteId) {
     syncInspectorFromNote(noteId);
 }
 
+void MainWindow::refreshCrossfades() {
+    if (!m_pianoRoll) return;
+    const double ticksPerSec = std::max(20.0, m_project.tempo) / 60.0 * core::kTicksPerBeat;
+    std::vector<PianoRollWidget::Crossfade> out;
+    for (const auto& t : m_synth.computeNoteTimings(m_project, m_pianoRoll->notes(), m_vbCache)) {
+        if (t.prevNoteId < 0 || t.crossfadeInSec <= 0.0) continue;
+        PianoRollWidget::Crossfade xf;
+        xf.prevNoteId = t.prevNoteId;
+        xf.nextNoteId = t.noteId;
+        xf.startTick = t.actualStartSec * ticksPerSec;
+        xf.endTick = (t.actualStartSec + t.crossfadeInSec) * ticksPerSec;
+        xf.explicitLength = t.explicitOverlap;
+        out.push_back(xf);
+    }
+    m_pianoRoll->setCrossfades(std::move(out));
+}
+
 void MainWindow::onNotesChanged() {
     pushUndoSnapshot();
+    refreshCrossfades();
     syncInspectorFromNote(m_pianoRoll->selectedNoteId());
 }
 
@@ -566,7 +568,7 @@ void MainWindow::onOtoEntryEdited(const core::OtoEntry& updated) {
         if (m_playing) onStop(); else stopRenderThread();
         m_vbCache.setVoicebank(m_voicebank);
         m_synth.clearCache();
-        m_pianoRoll->update();
+        refreshCrossfades();
     }
 }
 

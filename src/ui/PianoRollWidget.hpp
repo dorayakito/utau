@@ -24,7 +24,23 @@ public:
         double opacity = 1.0;
     };
 
+    /// Crossfade between two consecutive notes, in (fractional) ticks on the timeline.
+    /// It spans from the incoming note's audio start to the outgoing note's audio end.
+    struct Crossfade {
+        int prevNoteId = -1;
+        int nextNoteId = -1;
+        double startTick = 0.0;
+        double endTick = 0.0;
+        bool explicitLength = false; ///< Length set by the user (VoiceOverlap)
+    };
+
     explicit PianoRollWidget(QWidget* parent = nullptr);
+
+    void setCrossfades(std::vector<Crossfade> crossfades);
+    /// When on, editing the end of a note's envelope mirrors onto the start of the next
+    /// adjacent note (and vice versa), and crossfade drags also shape both envelopes.
+    void setEnvelopeLink(bool on) { m_envelopeLink = on; }
+    bool envelopeLink() const { return m_envelopeLink; }
 
     void setNotes(std::vector<core::Note> notes);
     const std::vector<core::Note>& notes() const { return m_notes; }
@@ -88,7 +104,8 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
-    enum class DragMode { None, Move, ResizeRight, RubberBand, PitchPoint, DrawPitch, DrawNewNote, ParamEdit };
+    enum class DragMode { None, Move, ResizeRight, RubberBand, PitchPoint, DrawPitch, DrawNewNote, ParamEdit,
+                          Crossfade, EnvelopePoint };
 
     static constexpr int kKeyWidth = 68;
     static constexpr int kRulerHeight = 24;
@@ -124,9 +141,27 @@ private:
     void drawPitchCurves(QPainter& p, const QRect& area);
     void drawParamLane(QPainter& p, const QRect& area);
     void drawPlayhead(QPainter& p, const QRect& gridArea, const QRect& rulerArea);
+    void drawCrossfades(QPainter& p, const QRect& area);
+
+    // Crossfade / envelope editing helpers
+    double tickToXF(double tick) const;
+    double xToTickF(double x) const;
+    double ticksToMs(double ticks) const;
+    double noteDurMs(const core::Note& note) const;
+    QRect paramLaneRect() const;
+    QPointF envelopeHandlePos(const core::Note& note, int pointIdx) const;
+    bool hitTestEnvelopePoint(const QPoint& pos, int& outNoteId, int& outPointIdx) const;
+    int hitTestCrossfadeHandle(const QPoint& pos) const;
+    core::Note* adjacentNote(const core::Note& note, bool next);
+    void setEnvelopePointFromPos(core::Note& note, int pointIdx, const QPoint& pos);
+    void linkEnvelopeNeighbors(const core::Note& edited, int pointIdx);
+    void setCrossfadeLength(int crossfadeIdx, double lengthMs);
 
     std::vector<core::Note> m_notes;
     std::vector<GhostTrack> m_ghostTracks;
+    std::vector<Crossfade> m_crossfades;
+    bool m_envelopeLink = true;
+    int m_dragCrossfadeIdx = -1;
     QColor m_activeTrackColor = QColor(0, 165, 225);
     double m_activeTrackOpacity = 1.0;
     std::vector<core::Note> m_clipboard;

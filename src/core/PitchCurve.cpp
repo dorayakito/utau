@@ -201,34 +201,37 @@ double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteInde
     return pitch;
 }
 
+std::array<EnvelopePoint, 7> envelopePoints(const Envelope& env, double noteDurMs) {
+    const double dur = std::max(0.0, noteDurMs);
+    const auto v = [](double pct) { return std::clamp(pct / 100.0, 0.0, 2.0); };
+    return {{
+        {0.0, 0.0},
+        {env.p1, v(env.v1)},
+        {env.p1 + env.p2, v(env.v2)},
+        {env.p1 + env.p2 + env.p5, v(env.v5)},
+        {dur - env.p3 - env.p4, v(env.v3)},
+        {dur - env.p4, v(env.v4)},
+        {dur, 0.0},
+    }};
+}
+
 double evaluateEnvelopeAtTime(const Envelope& env, double localSec, double noteDurSec) {
     const double durMs = std::max(1.0, noteDurSec * 1000.0);
     const double tMs = std::clamp(localSec * 1000.0, 0.0, durMs);
+    const auto pts = envelopePoints(env, durMs);
 
-    const double t1 = std::clamp(env.p1, 0.0, durMs);
-    const double t2 = std::clamp(t1 + std::max(0.0, env.p2), t1, durMs);
-    const double t3 = std::clamp(t2 + std::max(0.0, env.p3), t2, durMs);
-    const double t5 = std::clamp(durMs - std::max(0.0, env.p5), t3, durMs);
-    const double t4 = std::clamp(t5 - std::max(0.0, env.p4), t3, t5);
-
-    auto lerp = [](double a, double b, double f) { return a + (b - a) * std::clamp(f, 0.0, 1.0); };
-
-    double pct = env.v3;
-    if (tMs <= t1) {
-        pct = (t1 > 0.0) ? lerp(0.0, env.v1, tMs / t1) : env.v1;
-    } else if (tMs <= t2) {
-        pct = (t2 > t1) ? lerp(env.v1, env.v2, (tMs - t1) / (t2 - t1)) : env.v2;
-    } else if (tMs <= t3) {
-        pct = (t3 > t2) ? lerp(env.v2, env.v3, (tMs - t2) / (t3 - t2)) : env.v3;
-    } else if (tMs <= t4) {
-        pct = env.v3;
-    } else if (tMs <= t5) {
-        pct = (t5 > t4) ? lerp(env.v3, env.v4, (tMs - t4) / (t5 - t4)) : env.v4;
-    } else {
-        pct = (durMs > t5) ? lerp(env.v4, env.v5, (tMs - t5) / (durMs - t5)) : env.v5;
+    // Mirrors wavtool-yawu's pcm_merger: every segment is drawn and overlaps keep the max.
+    double best = 0.0;
+    bool covered = false;
+    for (size_t i = 0; i + 1 < pts.size(); ++i) {
+        const double ta = pts[i].timeMs, tb = pts[i + 1].timeMs;
+        const double lo = std::min(ta, tb), hi = std::max(ta, tb);
+        if (tMs < lo || tMs > hi) continue;
+        const double f = (hi - lo > 1e-9) ? (tMs - ta) / (tb - ta) : 1.0;
+        best = std::max(best, pts[i].value + (pts[i + 1].value - pts[i].value) * std::clamp(f, 0.0, 1.0));
+        covered = true;
     }
-
-    return std::clamp(pct / 100.0, 0.0, 2.0);
+    return covered ? std::clamp(best, 0.0, 2.0) : 0.0;
 }
 
 } // namespace utau::core

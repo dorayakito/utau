@@ -341,6 +341,7 @@ void MainWindow::switchActiveTrack(int index) {
     m_applyingHistory = true;
     m_pianoRoll->setNotes(active.notes);
     m_applyingHistory = prevApplying;
+    refreshCrossfades();
     m_pianoRoll->setActiveTrackAppearance(QColor(QString::fromStdString(active.color)), active.opacity);
     updateGhostTracks();
 }

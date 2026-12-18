@@ -3,6 +3,7 @@
 #include "core/Models.hpp"
 
 #include <string>
+#include <array>
 #include <vector>
 
 namespace utau::core {
@@ -27,6 +28,19 @@ double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteInde
                            double timeSec, double tempo, bool mode2);
 
 /// Evaluates the classic UTAU volume envelope (0.0..2.0) at `localSec` within a note of duration `noteDurSec`.
+/// One vertex of the classic UTAU volume envelope.
+struct EnvelopePoint {
+    double timeMs = 0.0; ///< From the start of the note's audio
+    double value = 0.0;  ///< Gain (1.0 = 100%)
+};
+
+/// The 7 envelope vertices in UTAU / wavtool-yawu order:
+/// start(0) · p1/v1 · p1+p2/v2 · p1+p2+p5/v5 · end-p4-p3/v3 · end-p4/v4 · end(0).
+/// p1, p2 and p5 count from the start; p4 counts back from the end and p3 back from p4.
+std::array<EnvelopePoint, 7> envelopePoints(const Envelope& env, double noteDurMs);
+
+/// Envelope gain at `localSec`, identical to the wavtool's curve (piecewise linear,
+/// taking the maximum where segments overlap).
 double evaluateEnvelopeAtTime(const Envelope& env, double localSec, double noteDurSec);
 
 /// Ensures a note has default Mode2 control points initialized from its previous neighbor.

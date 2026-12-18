@@ -199,6 +199,7 @@ void MainWindow::setupToolBar() {
     connect(m_bpmSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double v) {
         m_project.tempo = v;
         m_pianoRoll->setTempo(v);
+        refreshCrossfades();
         setDirty(true);
     });
     connect(m_bpmSpin, &QAbstractSpinBox::editingFinished, this, [this]() {
@@ -389,6 +390,19 @@ void MainWindow::setupToolBar() {
     auto* acptBtn = new QPushButton("ACPT", headerWidget);
     connect(acptBtn, &QPushButton::clicked, this, &MainWindow::applyAutoCrossfade);
     row2->addWidget(acptBtn);
+
+    auto* linkBtn = new QPushButton("Link", headerWidget);
+    linkBtn->setCheckable(true);
+    linkBtn->setChecked(m_settings.envelopeLink);
+    linkBtn->setToolTip("Link envelopes: the end of a note and the start of the next move together,\n"
+                        "forming one continuous crossfade (also applied when dragging a crossfade)");
+    connect(linkBtn, &QPushButton::toggled, this, [this](bool on) {
+        m_settings.envelopeLink = on;
+        m_settings.save();
+        m_pianoRoll->setEnvelopeLink(on);
+        statusBar()->showMessage(on ? "Envelope link: on" : "Envelope link: off");
+    });
+    row2->addWidget(linkBtn);
 
     auto* resetEnvBtn = new QPushButton("RESET", headerWidget);
     connect(resetEnvBtn, &QPushButton::clicked, this, &MainWindow::resetAllEnvelopes);

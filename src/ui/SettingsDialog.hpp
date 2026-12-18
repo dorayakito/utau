@@ -21,6 +21,7 @@ struct AppSettings {
     QString defaultFlags;
     bool auditionOnClick = true;
     bool followPlayhead = true;
+    bool envelopeLink = true;
     QString singersDir;
     QString lastVoicebankDir;
     QStringList recentProjects;

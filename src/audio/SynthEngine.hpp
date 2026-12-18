@@ -34,6 +34,18 @@ struct RenderProgress {
     }
 };
 
+/// Where a note really sounds once preutterance and overlap are resolved (project seconds).
+struct NoteTiming {
+    int noteId = 0;
+    double nominalStartSec = 0.0; ///< Grid position of the note
+    double actualStartSec = 0.0;  ///< Audio start (nominal - preutterance)
+    double actualEndSec = 0.0;    ///< Audio end (extends into the next note's crossfade)
+    double preutterSec = 0.0;
+    double crossfadeInSec = 0.0;  ///< Crossfade with the previous note (0 = none)
+    int prevNoteId = -1;          ///< Note it crossfades from (-1 = none)
+    bool explicitOverlap = false; ///< Crossfade length set by the user (VoiceOverlap)
+};
+
 struct RenderResult {
     int sampleRate = 44100;
     int channels = 1;
@@ -70,6 +82,12 @@ public:
         const std::atomic<bool>& cancelFlag,
         const std::function<void(std::vector<float>&& stereoSamples)>& onChunk,
         RenderProgress* progress = nullptr) const;
+
+    /// Resolved timing of every audible note of a track, using exactly the same rules as
+    /// rendering. Used by the UI to draw crossfades.
+    std::vector<NoteTiming> computeNoteTimings(const core::Project& project,
+                                               const std::vector<core::Note>& trackNotes,
+                                               VoicebankCache& cache) const;
 
     /// Renders a short preview of a single note for interactive Piano Roll auditioning.
     RenderResult renderNotePreview(const core::Note& note, const core::Project& project,

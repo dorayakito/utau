@@ -218,9 +218,17 @@ void YawuWavtool::appendSegment(std::vector<float>& mixBuffer, size_t& prevEndSa
         effEnv.v4 = effEnv.v3;
     }
     const std::vector<double> envCurve = buildYawuEnvelope(effEnv, mixLen, sampleRate);
-    for (size_t i = 0; i < mixLen; ++i) {
+    const auto envAt = [&](size_t i) {
         const size_t envIdx = (seg.targetSamples > 0) ? i : (i + headSkip);
-        const double env = (envIdx < envCurve.size()) ? envCurve[envIdx] : (effEnv.v3 / 100.0);
+        return (envIdx < envCurve.size()) ? envCurve[envIdx] : (effEnv.v3 / 100.0);
+    };
+    // Inside the crossfade the equal-power curve already shapes the attack: lift the
+    // envelope's own fade-in to its level at the crossfade end to avoid a double fade
+    // (which made transitions sound hollow / truncated).
+    const double envAtXfadeEnd = (xfadeSamples > 0 && mixLen > 0) ? envAt(std::min(xfadeSamples, mixLen - 1)) : 0.0;
+    for (size_t i = 0; i < mixLen; ++i) {
+        double env = envAt(i);
+        if (xfadeSamples > 0 && i < xfadeSamples) env = std::max(env, envAtXfadeEnd);
         double sample = static_cast<double>(seg.audio[i + headSkip]) * env;
 
         // Smooth 5ms edge fade-out at the end of the segment when requested

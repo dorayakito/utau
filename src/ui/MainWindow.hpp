@@ -99,6 +99,7 @@ private:
     void switchActiveTrack(int index);
     void refreshLayersList();
     void updateGhostTracks();
+    void refreshCrossfades();
     void showVoicebankProfile();
     void refreshPluginsMenu();
     void runUtauPlugin(const core::UtauPluginInfo& plugin);

@@ -158,6 +158,7 @@ void MainWindow::applyProjectToUi() {
     const auto& active = m_project.activeTrack();
     m_pianoRoll->setNotes(active.notes);
     updateGhostTracks();
+    refreshCrossfades();
     m_applyingHistory = prevApplying;
 }
 

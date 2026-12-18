@@ -350,43 +350,44 @@ bool SynthEngine::renderProjectStreaming(
     return true;
 }
 
-RenderResult SynthEngine::renderTrack(
-    const core::Project& project, const std::vector<core::Note>& trackNotes,
-    const std::string& trackFlags, VoicebankCache& cache, int startTick,
-    const std::atomic<bool>* cancelFlag,
-    const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames,
-    RenderProgress* progress) const {
-    RenderResult res;
-    res.sampleRate = kDefaultSampleRate;
-    if (trackNotes.empty()) return res;
+namespace {
 
-    // Keep sorted unfiltered (retaining "R"/"r" and earlier notes) so Mode2 auto-portamento
-    // in core::evaluatePitchAtTime(sorted, origIdx, ...) sees accurate neighbors and rests.
-    std::vector<core::Note> sorted = trackNotes;
-    std::stable_sort(sorted.begin(), sorted.end(), [](const core::Note& a, const core::Note& b) {
-        return a.startTick < b.startTick;
-    });
+struct ScheduledNote {
+    size_t origIdx = 0;
+    double noteTempo = 120.0;
+    double nominalStartSec = 0.0;
+    double durSec = 0.0;
+    double nominalEndSec = 0.0;
+    double preutterSec = 0.0;
+    double overlapSec = 0.0;
+    double effOverlapSec = 0.0;
+    double stpExtraMs = 0.0;
+    double actualStartSec = 0.0;
+    double actualEndSec = 0.0;
+    bool hasNextOverlap = false;
+    const core::OtoEntry* oto = nullptr;
+    std::shared_ptr<const core::WavData> wav;
+    bool isFallback = false;
+    bool overlapExplicit = false; ///< VoiceOverlap set on the note (user-defined crossfade)
+};
 
-    const double originSec = ticksToSeconds(std::max(0, startTick), project.tempo);
 
-    struct ScheduledNote {
-        size_t origIdx = 0;
-        double noteTempo = 120.0;
-        double nominalStartSec = 0.0;
-        double durSec = 0.0;
-        double nominalEndSec = 0.0;
-        double preutterSec = 0.0;
-        double overlapSec = 0.0;
-        double effOverlapSec = 0.0;
-        double stpExtraMs = 0.0;
-        double actualStartSec = 0.0;
-        double actualEndSec = 0.0;
-        bool hasNextOverlap = false;
-        const core::OtoEntry* oto = nullptr;
-        std::shared_ptr<const core::WavData> wav;
-        bool isFallback = false;
-    };
+/// Crossfade length wanted at the head of `nxt`. An explicit VoiceOverlap is honoured
+/// (5 ms anti-click floor). Otherwise very short oto overlaps are lengthened up to
+/// kMinAutoCrossfadeSec, capped at 80% of the preutterance so the previous note never
+/// sounds past the incoming vowel onset (keeps plosives like "k" crisp).
+double desiredCrossfadeSec(const ScheduledNote& nxt) {
+    constexpr double kAntiClickSec = 0.005;
+    constexpr double kMinAutoCrossfadeSec = 0.030;
+    if (nxt.overlapExplicit) return std::max(kAntiClickSec, nxt.overlapSec);
+    const double autoFloor = std::min(kMinAutoCrossfadeSec, 0.8 * nxt.preutterSec);
+    return std::max({kAntiClickSec, nxt.overlapSec, autoFloor});
+}
 
+/// Pass 1 + 2 of rendering: resolves aliases, preutterance/overlap and the actual
+/// start/end of every audible note. Shared by rendering and the UI's transition view.
+std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std::vector<core::Note>& sorted,
+                                         VoicebankCache& cache, int startTick, double originSec) {
     // Pass 1: Note filtering, alias resolution, & timeline scheduling
     std::vector<ScheduledNote> sched;
     sched.reserve(sorted.size());
@@ -430,7 +431,8 @@ RenderResult SynthEngine::renderTrack(
             item.preutterSec = note.preUtteranceOverrideMs.has_value()
                 ? std::max(0.0, *note.preUtteranceOverrideMs / 1000.0)
                 : std::max(0.0, item.oto->preutteranceMs / 1000.0);
-            item.overlapSec = note.voiceOverlapOverrideMs.has_value()
+            item.overlapExplicit = note.voiceOverlapOverrideMs.has_value();
+        item.overlapSec = note.voiceOverlapOverrideMs.has_value()
                 ? std::max(0.0, *note.voiceOverlapOverrideMs / 1000.0)
                 : std::max(0.0, item.oto->overlapMs / 1000.0);
         } else {
@@ -476,7 +478,6 @@ RenderResult SynthEngine::renderTrack(
     }
 
     // Right-to-left resolution of actualEndSec[k], effOverlapSec[k+1], and hasNextOverlap[k]
-    constexpr double kMinAntiClickSec = 0.005;
     bool pruned = true;
     while (pruned && !sched.empty()) {
         pruned = false;
@@ -491,7 +492,7 @@ RenderResult SynthEngine::renderTrack(
             auto& nxt = sched[k + 1];
             if (nxt.actualStartSec < cur.nominalEndSec && nxt.actualStartSec > cur.actualStartSec) {
                 const double resolvedNextDur = std::max(0.01, nxt.actualEndSec - nxt.actualStartSec);
-                double effOvl = std::min(std::max(kMinAntiClickSec, nxt.overlapSec), 0.75 * resolvedNextDur);
+                double effOvl = std::min(desiredCrossfadeSec(nxt), 0.75 * resolvedNextDur);
                 cur.actualEndSec = std::max(cur.actualStartSec + 0.01, nxt.actualStartSec + effOvl);
                 effOvl = std::clamp(cur.actualEndSec - nxt.actualStartSec, 0.0, resolvedNextDur);
                 nxt.effOverlapSec = effOvl;
@@ -512,6 +513,31 @@ RenderResult SynthEngine::renderTrack(
         }
     }
 
+    return sched;
+}
+
+} // namespace
+
+RenderResult SynthEngine::renderTrack(
+    const core::Project& project, const std::vector<core::Note>& trackNotes,
+    const std::string& trackFlags, VoicebankCache& cache, int startTick,
+    const std::atomic<bool>* cancelFlag,
+    const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames,
+    RenderProgress* progress) const {
+    RenderResult res;
+    res.sampleRate = kDefaultSampleRate;
+    if (trackNotes.empty()) return res;
+
+    // Keep sorted unfiltered (retaining "R"/"r" and earlier notes) so Mode2 auto-portamento
+    // in core::evaluatePitchAtTime(sorted, origIdx, ...) sees accurate neighbors and rests.
+    std::vector<core::Note> sorted = trackNotes;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const core::Note& a, const core::Note& b) {
+        return a.startTick < b.startTick;
+    });
+
+    const double originSec = ticksToSeconds(std::max(0, startTick), project.tempo);
+
+    std::vector<ScheduledNote> sched = buildSchedule(project, sorted, cache, startTick, originSec);
     if (sched.empty()) return res;
 
     int maxEndTick = 0;
@@ -685,6 +711,35 @@ RenderResult SynthEngine::renderTrack(
     if (progress) progress->done.store(progressBase + static_cast<int>(sched.size()), std::memory_order_relaxed);
 
     return res;
+}
+
+std::vector<NoteTiming> SynthEngine::computeNoteTimings(const core::Project& project,
+                                                        const std::vector<core::Note>& trackNotes,
+                                                        VoicebankCache& cache) const {
+    std::vector<core::Note> sorted = trackNotes;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const core::Note& a, const core::Note& b) {
+        return a.startTick < b.startTick;
+    });
+    const std::vector<ScheduledNote> sched = buildSchedule(project, sorted, cache, 0, 0.0);
+
+    std::vector<NoteTiming> out;
+    out.reserve(sched.size());
+    for (size_t k = 0; k < sched.size(); ++k) {
+        const auto& s = sched[k];
+        NoteTiming t;
+        t.noteId = sorted[s.origIdx].id;
+        t.nominalStartSec = s.nominalStartSec;
+        t.actualStartSec = s.actualStartSec;
+        t.actualEndSec = s.actualEndSec;
+        t.preutterSec = s.preutterSec;
+        t.explicitOverlap = s.overlapExplicit;
+        if (k > 0 && sched[k - 1].hasNextOverlap) {
+            t.crossfadeInSec = s.effOverlapSec;
+            t.prevNoteId = sorted[sched[k - 1].origIdx].id;
+        }
+        out.push_back(t);
+    }
+    return out;
 }
 
 RenderResult SynthEngine::renderNotePreview(const core::Note& note, const core::Project& project,
