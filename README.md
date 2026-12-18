@@ -27,7 +27,7 @@
 ## Architecture
 
 - `src/core/`: Models, `.ust` parser/writer, `oto.ini` parser, `prefix.map`, `.frq` codec, Shift-JIS/UTF-8 encoding, Japanese phonemizer, Mode2 pitch/envelope evaluation, and UTAU plugin protocol.
-- `src/tainah/`: the Tainah engine, compiled in-tree as the `tainah_engine` static library (C ABI in `tainah.h`), on top of `third_party/lessampler-ng` (WORLD audio model subset) and `third_party/world` (WORLD core).
+- `src/tainah/`: the Tainah engine, compiled in-tree as the `tainah_engine` static library (C ABI in `tainah.h`), with its audio-model core in `src/tainah/core` and the WORLD vocoder in `third_party/world`.
 - `src/audio/`: `SynthEngine` (multitrack stereo mixing, proportional short-note timing, note cache), `VoicebankCache`, `Resampler` (`Tainah-rt` / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
 - `src/ui/`: `MainWindow` (split into `MainWindow.cpp` core/editing, `MainWindowSetup.cpp` menus/toolbar/layout, `MainWindowLayers.cpp` layers panel, `MainWindowProject.cpp` file I/O and undo history), `PianoRollWidget`, `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
 
@@ -38,7 +38,7 @@ The first layer is written as a classic UTAU track, so classic UTAU can still op
 ## Credits & Licenses
 
 - **Tainah** by Studio Pomar (LGPL-3.0-or-later), built in natively: https://github.com/studiopomar/Tainah-rt
-- **lessampler-ng** by YuzukiTsuru and contributors (LGPL-3.0), WORLD audio model subset used by Tainah: https://github.com/dorayakito/lessampler-ng
+- Tainah's audio-model core (`src/tainah/core`) keeps the copyright of YuzukiTsuru (LGPL-3.0)
 - **WORLD** by M. Morise (modified BSD): https://github.com/mmorise/World
 - **wavtool-yawu** by StarBrilliant / m13253 (`Copyright (C) 2015 StarBrilliant`, LGPL-3.0, see `third_party/wavtool-yawu/COPYING`): https://github.com/m13253/wavtool-yawu
 - **miniaudio** by David Reid / mackron (MIT-0 / Unlicense): https://github.com/mackron/miniaudio
@@ -68,9 +68,9 @@ cmake --build build
 ```
 
 #### Tainah engine
-Tainah is compiled together with the app, from `src/tainah`, `third_party/lessampler-ng` and `third_party/world`. It works on any architecture and needs no download, Python or prebuilt library. Its own ABI and timing tests run with `ctest`.
+Tainah is compiled together with the app, from `src/tainah` and `third_party/world`. It works on any architecture and needs no download, Python or prebuilt library. Its own ABI and timing tests run with `ctest`.
 
-To see the engine's internal logs while debugging, configure with `-DCMAKE_CXX_FLAGS=-DLESSAMPLER_VERBOSE=1`.
+To see the engine's internal logs while debugging, configure with `-DCMAKE_CXX_FLAGS=-DTAINAH_VERBOSE=1`.
 
 ### Install
 ```bash

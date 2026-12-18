@@ -1,19 +1,19 @@
 /*
  * Copyright (c) 2022. YuzukiTsuru <GloomyGhost@GloomyGhost.com>.
- * lessampler is free software: you can redistribute it and/or modify
+ * This file is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License v3.0 as published by
  *  the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  * You should have received a copy of the GNU Lesser General Public License v3.0
- * along with lessampler. If not, see <http://www.gnu.org/licenses/>.
+ * along with this file. If not, see <http://www.gnu.org/licenses/>.
  */
 
 //
 // Created by gloom on 2022/5/2.
 //
 
-#ifndef LESSAMPLER_STATICCAST_H
-#define LESSAMPLER_STATICCAST_H
+#ifndef TAINAH_STATICCAST_H
+#define TAINAH_STATICCAST_H
 
 #include <cmath>
 
@@ -30,14 +30,14 @@
 #define LESS_SQRT_1_2                0.70710678118655               // 1/sqrt(2)
 #define LESS_SQRT_3                  1.73205077648163               // sqrt(3)
 
-#define CONFIGFILENAME               "lessampler.fex"
+#define CONFIGFILENAME               "tainah.fex"
 #define VOIICEBANKCONFIGFILENAME     "lessvoice.fex"
 
 #define DUMP_DATA                    0
-// UTAU-RT: engine logs are opt-in (-DLESSAMPLER_VERBOSE=1); they flood stdout during playback.
-#ifndef LESSAMPLER_VERBOSE
-#define LESSAMPLER_VERBOSE           0
+// UTAU-RT: engine logs are opt-in (-DTAINAH_VERBOSE=1); they flood stdout during playback.
+#ifndef TAINAH_VERBOSE
+#define TAINAH_VERBOSE           0
 #endif
-#define TIME_EVAL                    LESSAMPLER_VERBOSE
+#define TIME_EVAL                    TAINAH_VERBOSE
 
-#endif //LESSAMPLER_STATICCAST_H
+#endif //TAINAH_STATICCAST_H

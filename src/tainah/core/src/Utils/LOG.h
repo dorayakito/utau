@@ -1,15 +1,15 @@
 /*
  * Copyright (c) 2022. YuzukiTsuru <GloomyGhost@GloomyGhost.com>.
- * lessampler is free software: you can redistribute it and/or modify
+ * This file is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License v3.0 as published by
  *  the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  * You should have received a copy of the GNU Lesser General Public License v3.0
- * along with lessampler. If not, see <http://www.gnu.org/licenses/>.
+ * along with this file. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef LESSAMPLER_LOG_H
-#define LESSAMPLER_LOG_H
+#ifndef TAINAH_LOG_H
+#define TAINAH_LOG_H
 
 #include <cstdint>
 #include <ColorCout.hpp>
@@ -113,7 +113,7 @@ public:
                        << cc::white << "[DUMP] " << cc::reset << msg << " " << std::endl;
                 break;
 #endif
-#if LESSAMPLER_VERBOSE  // UTAU-RT: debug logs are opt-in
+#if TAINAH_VERBOSE  // UTAU-RT: debug logs are opt-in
             case LOG_DEBUG:
                 std::cout << cc::cyan << "[FUNC] " << std::left << std::setw(23) << cc::reset << fmt(this->FUNC) << " "
                        << cc::yellow << "[FILE] " << std::setw(23) << cc::reset << fmt(this->FILE) << " "
@@ -201,7 +201,7 @@ private:
 #define YALL_FUNC_        __func__
 #endif
 
-#if LESSAMPLER_VERBOSE
+#if TAINAH_VERBOSE
 #define YALL_DUMP_        Yall::GetDebugYall(Yall_LEVEL::LOG_DUMP, __FILE__, YALL_FUNC_, __LINE__)
 #define YALL_DEBUG_       Yall::GetDebugYall(Yall_LEVEL::LOG_DEBUG, __FILE__, YALL_FUNC_, __LINE__)
 #define YALL_OK_          Yall::GetYall(Yall_LEVEL::LOG_OK)
@@ -217,4 +217,4 @@ private:
 #define YALL_ERROR_       Yall::GetYall(Yall_LEVEL::LOG_ERROR)
 #define YALL_CRITICAL_    Yall::GetYall(Yall_LEVEL::LOG_CRITICAL)
 
-#endif //LESSAMPLER_LOG_H
+#endif //TAINAH_LOG_H

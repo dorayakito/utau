@@ -13,7 +13,7 @@
 
 #include <iostream>
 
-class lessConfigure {
+class TainahConfigure {
 public:
     std::string get_version();
 
@@ -40,7 +40,7 @@ public:
     double ap_threshold = 0.10;
 
 public:
-    static std::string get_f0_mode_str(lessConfigure::F0_MODE f0_mode);
+    static std::string get_f0_mode_str(TainahConfigure::F0_MODE f0_mode);
 
 private:
     std::string version_data;

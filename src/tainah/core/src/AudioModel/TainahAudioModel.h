@@ -1,23 +1,23 @@
 /*
  * Copyright (c) 2022. YuzukiTsuru <GloomyGhost@GloomyGhost.com>.
- * lessampler is free software: you can redistribute it and/or modify
+ * This file is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License v3.0 as published by
  *  the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  * You should have received a copy of the GNU Lesser General Public License v3.0
- * along with lessampler. If not, see <http://www.gnu.org/licenses/>.
+ * along with this file. If not, see <http://www.gnu.org/licenses/>.
  */
 
 //
 // Created by gloom on 2022/5/2.
 //
 
-#ifndef LESSAMPLER_LESSAUDIOMODEL_H
-#define LESSAMPLER_LESSAUDIOMODEL_H
+#ifndef TAINAH_AUDIOMODEL_DATA_H
+#define TAINAH_AUDIOMODEL_DATA_H
 
 #include <vector>
 
-typedef struct lessAudioModel_ {
+typedef struct TainahAudioModel_ {
     double frame_period = 0.0;
     int fs = 0;
     int w_length = 0;
@@ -28,6 +28,6 @@ typedef struct lessAudioModel_ {
     std::vector<double> time_axis;
     std::vector<std::vector<double>> spectrogram;
     std::vector<std::vector<double>> aperiodicity;
-} lessAudioModel;
+} TainahAudioModel;
 
-#endif//LESSAMPLER_LESSAUDIOMODEL_H
+#endif//TAINAH_AUDIOMODEL_DATA_H

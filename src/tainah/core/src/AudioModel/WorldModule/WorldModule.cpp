@@ -21,7 +21,7 @@
 
 #include <utility>
 
-WorldModule::WorldModule(double *x, int x_length, int fs, lessConfigure config) : x(x), x_length(x_length), configure(std::move(config)) {
+WorldModule::WorldModule(double *x, int x_length, int fs, TainahConfigure config) : x(x), x_length(x_length), configure(std::move(config)) {
     this->worldPara.fs = fs;
     this->worldPara.frame_period = configure.audio_model_frame_period;
 
@@ -29,11 +29,11 @@ WorldModule::WorldModule(double *x, int x_length, int fs, lessConfigure config) 
 
     Timer timer;
 
-    if (configure.f0_mode == lessConfigure::F0_MODE::F0_MODE_DIO) {
+    if (configure.f0_mode == TainahConfigure::F0_MODE::F0_MODE_DIO) {
         timer.SetTimer();
         F0EstimationDio();
         YALL_EVAL_ << timer.GetTimer("DIO F0 Estimation: ");
-    } else if (configure.f0_mode == lessConfigure::F0_MODE::F0_MODE_HARVEST) {
+    } else if (configure.f0_mode == TainahConfigure::F0_MODE::F0_MODE_HARVEST) {
         timer.SetTimer();
         F0EstimationHarvest();
         YALL_EVAL_ << timer.GetTimer("HARVEST F0 Estimation: ");

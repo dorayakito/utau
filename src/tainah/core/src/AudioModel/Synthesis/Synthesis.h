@@ -1,27 +1,27 @@
 /*
  * Copyright (c) 2022. YuzukiTsuru <GloomyGhost@GloomyGhost.com>.
- * lessampler is free software: you can redistribute it and/or modify
+ * This file is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Lesser General Public License v3.0 as published by
  *  the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  * You should have received a copy of the GNU Lesser General Public License v3.0
- * along with lessampler. If not, see <http://www.gnu.org/licenses/>.
+ * along with this file. If not, see <http://www.gnu.org/licenses/>.
  */
 
 //
 // Created by gloom on 2022/5/20.
 //
 
-#ifndef LESSAMPLER_SYNTHESIS_H
-#define LESSAMPLER_SYNTHESIS_H
+#ifndef TAINAH_SYNTHESIS_H
+#define TAINAH_SYNTHESIS_H
 
 #include <iostream>
 
-#include "AudioModel/lessAudioModel.h"
+#include "AudioModel/TainahAudioModel.h"
 
 class Synthesis {
 public:
-    explicit Synthesis(lessAudioModel audioModel, int x_length);
+    explicit Synthesis(TainahAudioModel audioModel, int x_length);
 
     ~Synthesis();
 
@@ -31,7 +31,7 @@ private:
     double *x = nullptr;
     int x_length = 0;
 
-    lessAudioModel audioModel{};
+    TainahAudioModel audioModel{};
 
 private:
     void AllocateMemory();
@@ -40,4 +40,4 @@ private:
 };
 
 
-#endif //LESSAMPLER_SYNTHESIS_H
+#endif //TAINAH_SYNTHESIS_H

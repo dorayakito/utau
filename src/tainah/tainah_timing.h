@@ -34,7 +34,7 @@ inline double source_time(const lt_render_options *o, double time, double source
     if (release > 0 && time >= target_tail && target_tail < o->duration_ms) {
         return std::clamp(tail_begin + time - target_tail, 0.0, source_duration);
     }
-    // Match lessampler AudioProcess::TimeStretch: short vowels are truncated,
+    // Tainah core TimeStretch: short vowels are truncated,
     // not accelerated through the remaining recording and its transitions.
     const double rate = std::min(1.0, std::max(0.0, end - begin) /
         std::max(target_tail - attack, 1e-9));

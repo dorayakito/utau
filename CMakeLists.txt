@@ -23,7 +23,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Test)
 include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------
-# Tainah engine (native): Tainah + lessampler-ng subset + WORLD, built in-tree
+# Tainah engine (native): Tainah + its audio-model core + WORLD, built in-tree
 # ---------------------------------------------------------------------------
 find_package(Threads REQUIRED)
 
@@ -34,26 +34,26 @@ target_include_directories(world_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_p
 set_target_properties(world_core PROPERTIES POSITION_INDEPENDENT_CODE ON INTERPROCEDURAL_OPTIMIZATION OFF)
 target_compile_options(world_core PRIVATE -w $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
-set(UTAU_LESS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lessampler-ng)
+set(UTAU_TAINAH_CORE ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/core)
 add_library(tainah_engine STATIC
     src/tainah/tainah.cpp
     src/tainah/tainah.h
     src/tainah/tainah_timing.h
-    ${UTAU_LESS_DIR}/src/AudioModel/AudioModel.cpp
-    ${UTAU_LESS_DIR}/src/AudioModel/Synthesis/Synthesis.cpp
-    ${UTAU_LESS_DIR}/src/AudioModel/WorldModule/WorldModule.cpp
+    ${UTAU_TAINAH_CORE}/src/AudioModel/AudioModel.cpp
+    ${UTAU_TAINAH_CORE}/src/AudioModel/Synthesis/Synthesis.cpp
+    ${UTAU_TAINAH_CORE}/src/AudioModel/WorldModule/WorldModule.cpp
 )
 target_include_directories(tainah_engine
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah
-    PRIVATE ${UTAU_LESS_DIR}/src ${UTAU_LESS_DIR}/lib/ColorCout)
+    PRIVATE ${UTAU_TAINAH_CORE}/src ${UTAU_TAINAH_CORE}/lib/ColorCout)
 target_compile_definitions(tainah_engine PRIVATE MOTOR_TAINAH_BUILD)
 target_link_libraries(tainah_engine PRIVATE world_core Threads::Threads)
 set_target_properties(tainah_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
-# Third-party synthesis base: keep its own warning profile out of ours
+# Tainah core keeps its own (older) warning profile out of ours
 set_source_files_properties(
-    ${UTAU_LESS_DIR}/src/AudioModel/AudioModel.cpp
-    ${UTAU_LESS_DIR}/src/AudioModel/Synthesis/Synthesis.cpp
-    ${UTAU_LESS_DIR}/src/AudioModel/WorldModule/WorldModule.cpp
+    ${UTAU_TAINAH_CORE}/src/AudioModel/AudioModel.cpp
+    ${UTAU_TAINAH_CORE}/src/AudioModel/Synthesis/Synthesis.cpp
+    ${UTAU_TAINAH_CORE}/src/AudioModel/WorldModule/WorldModule.cpp
     PROPERTIES COMPILE_OPTIONS "-w")
 target_compile_options(tainah_engine PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
@@ -194,9 +194,9 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/LICENSE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/NOTICE.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/tainah)
-install(FILES ${UTAU_LESS_DIR}/LICENSE
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/lessampler-ng)
-install(FILES ${UTAU_LESS_DIR}/lib/ColorCout/LICENSE
+install(FILES ${UTAU_TAINAH_CORE}/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/tainah-core)
+install(FILES ${UTAU_TAINAH_CORE}/lib/ColorCout/LICENSE
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/colorcout)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/LICENSE.txt
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/world)

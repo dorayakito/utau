@@ -43,19 +43,19 @@ std::mutex &cache_mutex() {
 // A WORLD model is ~2 x frames x bins doubles, i.e. several MB per recording.
 constexpr size_t kMemoryCacheBudget = 384ull * 1024 * 1024;
 struct AnalysisCache {
-    struct Entry { std::shared_ptr<const lessAudioModel> model; size_t bytes; std::list<uint64_t>::iterator lru; };
+    struct Entry { std::shared_ptr<const TainahAudioModel> model; size_t bytes; std::list<uint64_t>::iterator lru; };
     std::unordered_map<uint64_t, Entry> entries;
     std::list<uint64_t> lru; // front = most recently used
     size_t bytes = 0;
-    std::shared_ptr<const lessAudioModel> find(uint64_t key) {
+    std::shared_ptr<const TainahAudioModel> find(uint64_t key) {
         auto it = entries.find(key);
         if (it == entries.end()) return {};
         lru.splice(lru.begin(), lru, it->second.lru);
         return it->second.model;
     }
-    void put(uint64_t key, std::shared_ptr<const lessAudioModel> model) {
+    void put(uint64_t key, std::shared_ptr<const TainahAudioModel> model) {
         if (find(key)) return;
-        const size_t size = sizeof(lessAudioModel) + model->f0.size() * sizeof(double) * (1 + 2 * size_t(model->w_length));
+        const size_t size = sizeof(TainahAudioModel) + model->f0.size() * sizeof(double) * (1 + 2 * size_t(model->w_length));
         lru.push_front(key);
         entries[key] = Entry{std::move(model), size, lru.begin()};
         bytes += size;
@@ -141,7 +141,7 @@ void prune_disk_cache(const fs::path &directory) {
         if (fs::remove(item.path, rec)) total -= item.size;
     }
 }
-std::shared_ptr<const lessAudioModel> load_analysis(uint64_t key, uint32_t sample_rate, double frame_period) {
+std::shared_ptr<const TainahAudioModel> load_analysis(uint64_t key, uint32_t sample_rate, double frame_period) {
     try {
         auto directory = analysis_cache_dir();
         if (directory.empty()) return {};
@@ -156,7 +156,7 @@ std::shared_ptr<const lessAudioModel> load_analysis(uint64_t key, uint32_t sampl
             rate != sample_rate || period != frame_period || frames < 2 || frames > 100000 ||
             fft < 64 || fft > 16384 || bins != fft / 2 + 1 ||
             frames * uint64_t(bins) * sizeof(double) * 2 > 256ull * 1024 * 1024) return {};
-        auto model = std::make_shared<lessAudioModel>();
+        auto model = std::make_shared<TainahAudioModel>();
         model->fs = static_cast<int>(rate); model->frame_period = period;
         model->fft_size = static_cast<int>(fft); model->w_length = static_cast<int>(bins);
         model->f0.resize(frames);
@@ -176,7 +176,7 @@ std::shared_ptr<const lessAudioModel> load_analysis(uint64_t key, uint32_t sampl
         return model;
     } catch (...) { return {}; }
 }
-void save_analysis(uint64_t key, const lessAudioModel &model) {
+void save_analysis(uint64_t key, const TainahAudioModel &model) {
     try {
         const uint64_t frames = model.f0.size();
         const uint32_t bins = static_cast<uint32_t>(model.w_length);
@@ -258,7 +258,7 @@ bool source_region(const lt_render_options *o, size_t &start, size_t &end) {
 /* Returns the WORLD model for the complete recording from the memory/disk cache or
    analyses it. Harvesting the full WAV preserves context around oto.ini cuts and lets
    all aliases sharing the recording reuse the analysis. */
-std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o, lt_error *error, int32_t &status) {
+std::shared_ptr<const TainahAudioModel> obtain_analysis(const lt_render_options *o, lt_error *error, int32_t &status) {
     status = 0;
     uint64_t key = 14695981039346656037ull;
     key = hash_bytes(key, "tainah-rt/3.0.2-world", std::strlen("tainah-rt/3.0.2-world"));
@@ -268,7 +268,7 @@ std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o
     key = hash_bytes(key, &o->f0_floor, sizeof(double));
     key = hash_bytes(key, &o->f0_ceiling, sizeof(double));
     key = hash_bytes(key, &o->f0_method, sizeof(o->f0_method));
-    std::shared_ptr<const lessAudioModel> cached;
+    std::shared_ptr<const TainahAudioModel> cached;
     {
         std::lock_guard<std::mutex> lock(cache_mutex());
         cached = analysis_cache().find(key);
@@ -284,15 +284,15 @@ std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o
     cached = load_analysis(key, o->sample_rate, o->frame_period_ms);
     if (!cached) {
         std::vector<double> input(o->input, o->input + o->input_length);
-        lessConfigure config;
+        TainahConfigure config;
         config.audio_model_frame_period = o->frame_period_ms;
         config.f0_dio_floor = o->f0_floor;
         config.f0_harvest_floor = o->f0_floor;
         config.f0_ceiling = o->f0_ceiling;
-        config.f0_mode = o->f0_method == 2 ? lessConfigure::F0_MODE::F0_MODE_DIO : lessConfigure::F0_MODE::F0_MODE_HARVEST;
+        config.f0_mode = o->f0_method == 2 ? TainahConfigure::F0_MODE::F0_MODE_DIO : TainahConfigure::F0_MODE::F0_MODE_HARVEST;
         config.f0_cheap_trick_floor = o->f0_floor;
         if (cancelled(o)) { fail(error, 2, "render cancelled"); status = 2; return {}; }
-        lessAudioModel model;
+        TainahAudioModel model;
         {
             AudioModel analysis(input.data(), static_cast<int>(input.size()), static_cast<int>(o->sample_rate), config);
             model = analysis.GetAudioModel();
@@ -301,7 +301,7 @@ std::shared_ptr<const lessAudioModel> obtain_analysis(const lt_render_options *o
             model.aperiodicity.size() != model.f0.size() || model.w_length <= 0) {
             fail(error, 3, "WORLD analysis returned incomplete coverage"); status = 3; return {};
         }
-        cached = std::make_shared<lessAudioModel>(std::move(model));
+        cached = std::make_shared<TainahAudioModel>(std::move(model));
         if (cancelled(o)) { fail(error, 2, "render cancelled"); status = 2; return {}; }
         save_analysis(key, *cached);
     }
@@ -321,7 +321,7 @@ struct FormantEstimate {
 /* Mean log envelope of the voiced frames in [start_ms, end_ms) followed by
    peak picking. CheapTrick envelopes are already harmonic-free, so a light
    ~80 Hz moving average is enough to stabilise the peaks. */
-FormantEstimate estimate_formants(const lessAudioModel &m, double start_ms, double end_ms) {
+FormantEstimate estimate_formants(const TainahAudioModel &m, double start_ms, double end_ms) {
     FormantEstimate est;
     const int bins = m.w_length;
     if (bins < 16 || m.f0.empty() || m.frame_period <= 0) return est;
@@ -461,7 +461,7 @@ int32_t lt_analyze_formants(const lt_render_options *o, lt_formant_analysis *out
     size_t start = 0, end = 0;
     if (!source_region(o, start, end)) { fail(error, 3, "oto.ini source region has insufficient coverage"); return 3; }
     int32_t status = 0;
-    std::shared_ptr<const lessAudioModel> cached = obtain_analysis(o, error, status);
+    std::shared_ptr<const TainahAudioModel> cached = obtain_analysis(o, error, status);
     if (!cached) return status ? status : 3;
     const double source_duration = (end - start) * 1000.0 / o->sample_rate;
     const double vowel_start = start * 1000.0 / o->sample_rate + std::clamp(o->consonant_ms, 0.0, source_duration);
@@ -602,10 +602,10 @@ int32_t lt_render(const lt_render_options *o, lt_pcm *out, lt_error *error) {
         if (!source_region(o, start, end)) { fail(error, 3, "oto.ini source region has insufficient coverage"); return 3; }
         const size_t source_length = end - start;
         int32_t analysis_status = 0;
-        std::shared_ptr<const lessAudioModel> cached = obtain_analysis(o, error, analysis_status);
+        std::shared_ptr<const TainahAudioModel> cached = obtain_analysis(o, error, analysis_status);
         if (!cached) return analysis_status ? analysis_status : 3;
 
-        lessAudioModel render;
+        TainahAudioModel render;
         render.frame_period = cached->frame_period;
         render.fs = cached->fs;
         render.w_length = cached->w_length;
@@ -756,7 +756,7 @@ int32_t lt_render(const lt_render_options *o, lt_pcm *out, lt_error *error) {
             const size_t left = static_cast<size_t>(pos);
             const size_t right = std::min(left + 1, cached->f0.size() - 1);
             const double f = pos - left;
-            // Match lessampler: interpolation must not voice an unvoiced
+            // Classic Tainah behavior: interpolation must not voice an unvoiced
             // consonant merely because the following frame has an F0.
             const double source_f0 = cached->f0[left];
             double mod_mult = 1.0;
