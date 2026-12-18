@@ -5,6 +5,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QNativeGestureEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QResizeEvent>
@@ -1396,18 +1397,64 @@ void PianoRollWidget::mouseDoubleClickEvent(QMouseEvent* event) {
     update();
 }
 
+void PianoRollWidget::zoomHorizontallyAt(double factor, double anchorX) {
+    if (!(factor > 0.0) || !std::isfinite(factor)) return;
+    const double oldPxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+    const double anchorOffset = std::max(0.0, anchorX - kKeyWidth);
+    const double anchorTick = (anchorOffset + m_scrollX) / oldPxPerTick;
+
+    setHorizontalZoom(m_pixelsPerBeat * factor);
+
+    // Keep the tick under the pointer fixed while zooming
+    const double newPxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+    m_hScroll->setValue(static_cast<int>(std::lround(anchorTick * newPxPerTick - anchorOffset)));
+}
+
 void PianoRollWidget::wheelEvent(QWheelEvent* event) {
-    const int delta = event->angleDelta().y();
-    if (delta == 0) return;
+    // Trackpads report precise pixel deltas on both axes; mouse wheels report
+    // angle deltas (120 per notch). Prefer pixels when available for smooth scrolling.
+    const QPoint pixel = event->pixelDelta();
+    const QPoint angle = event->angleDelta();
+    const bool precise = !pixel.isNull();
 
     if (event->modifiers() & Qt::ControlModifier) {
-        const double factor = (delta > 0) ? 1.15 : (1.0 / 1.15);
-        setHorizontalZoom(m_pixelsPerBeat * factor);
-    } else if (event->modifiers() & Qt::ShiftModifier) {
-        m_hScroll->setValue(m_hScroll->value() - delta / 2);
-    } else {
-        m_vScroll->setValue(m_vScroll->value() - delta / 3);
+        const double dy = precise ? pixel.y() : angle.y() / 8.0; // ~15 units per notch
+        if (dy != 0.0) {
+            zoomHorizontallyAt(std::pow(1.15, dy / 15.0), event->position().x());
+        }
+        event->accept();
+        return;
     }
+
+    double dx = precise ? pixel.x() : angle.x() / 2.0;
+    double dy = precise ? pixel.y() : angle.y() / 3.0;
+
+    // Classic mouse wheels have no horizontal axis: Shift turns vertical into horizontal
+    if ((event->modifiers() & Qt::ShiftModifier) && dx == 0.0) {
+        dx = precise ? dy : angle.y() / 2.0;
+        dy = 0.0;
+    }
+
+    if (dx == 0.0 && dy == 0.0) {
+        event->ignore();
+        return;
+    }
+    if (dx != 0.0) m_hScroll->setValue(m_hScroll->value() - static_cast<int>(std::lround(dx)));
+    if (dy != 0.0) m_vScroll->setValue(m_vScroll->value() - static_cast<int>(std::lround(dy)));
+    event->accept();
+}
+
+bool PianoRollWidget::event(QEvent* event) {
+    // Trackpad pinch gesture -> horizontal zoom around the fingers
+    if (event->type() == QEvent::NativeGesture) {
+        auto* gesture = static_cast<QNativeGestureEvent*>(event);
+        if (gesture->gestureType() == Qt::ZoomNativeGesture) {
+            zoomHorizontallyAt(1.0 + gesture->value(), gesture->position().x());
+            event->accept();
+            return true;
+        }
+    }
+    return QOpenGLWidget::event(event);
 }
 
 void PianoRollWidget::keyPressEvent(QKeyEvent* event) {

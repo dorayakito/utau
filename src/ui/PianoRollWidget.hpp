@@ -81,6 +81,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
@@ -108,6 +109,7 @@ private:
     int nextNoteId() const;
     void syncAutoMode2Connections();
     void updateScrollBars();
+    void zoomHorizontallyAt(double factor, double anchorX);
     void beginInlineLyricEdit(int noteId);
     void commitInlineLyricEdit();
 
