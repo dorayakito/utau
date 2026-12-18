@@ -377,7 +377,7 @@ void MainWindow::onOpenSettings() {
 
 void MainWindow::onPlayToggle() {
     if (m_playing) {
-        onStop();
+        onPause();
         return;
     }
 
@@ -422,7 +422,13 @@ void MainWindow::onPlayToggle() {
     statusBar()->showMessage(QString("Playing (%1)...").arg(QString::fromStdString(m_synth.resamplerName())));
 }
 
-void MainWindow::onStop() {
+int MainWindow::currentPlaybackTick() const {
+    const double elapsedSec = static_cast<double>(m_player.currentSample()) / std::max(1, m_player.sampleRate());
+    const double beats = elapsedSec * (m_project.tempo / 60.0);
+    return m_playStartTick + static_cast<int>(beats * core::kTicksPerBeat);
+}
+
+void MainWindow::haltPlayback() {
     m_playing = false;
     m_playTimer->stop();
     stopRenderThread();
@@ -430,6 +436,22 @@ void MainWindow::onStop() {
     m_renderBarHideTimer->stop();
     m_renderBar->hide();
     m_renderProgress.reset();
+}
+
+void MainWindow::onPause() {
+    if (!m_playing) return;
+    const int tick = currentPlaybackTick(); // read before the device is stopped
+    haltPlayback();
+    m_playStartTick = tick;
+    m_pianoRoll->setPlayheadTick(tick);
+    const double sec = tick / static_cast<double>(core::kTicksPerBeat) * 60.0 / std::max(20.0, m_project.tempo);
+    statusBar()->showMessage(QString("Paused at %1:%2")
+                                 .arg(static_cast<int>(sec) / 60)
+                                 .arg(QString::number(std::fmod(sec, 60.0), 'f', 2).rightJustified(5, '0')));
+}
+
+void MainWindow::onStop() {
+    haltPlayback();
     m_playStartTick = 0;
     m_pianoRoll->setPlayheadTick(0);
     if (m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
@@ -442,9 +464,7 @@ void MainWindow::onPlaybackTick() {
         return;
     }
     updateRenderProgress();
-    const double elapsedSec = static_cast<double>(m_player.currentSample()) / std::max(1, m_player.sampleRate());
-    const double beats = elapsedSec * (m_project.tempo / 60.0);
-    m_pianoRoll->setPlayheadTick(m_playStartTick + static_cast<int>(beats * core::kTicksPerBeat));
+    m_pianoRoll->setPlayheadTick(currentPlaybackTick());
     if (m_settings.followPlayhead) m_pianoRoll->followPlayhead();
 }
 

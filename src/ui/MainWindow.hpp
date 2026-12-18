@@ -56,6 +56,7 @@ private slots:
     void onRedo();
     void onPlayToggle();
     void onStop();
+    void onPause();
     void onPlaybackTick();
     void onNoteSelected(int noteId);
     void onNotesChanged();
@@ -105,6 +106,8 @@ private:
     void runUtauPlugin(const core::UtauPluginInfo& plugin);
     void openPrefixMapDialog();
     void stopRenderThread();
+    void haltPlayback();
+    int currentPlaybackTick() const;
     void setupRenderProgressBar();
     void updateRenderProgress();
 
