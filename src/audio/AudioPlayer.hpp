@@ -41,6 +41,11 @@ private:
     std::atomic<bool> m_playing{false};
     std::atomic<bool> m_streaming{false};
     std::atomic<bool> m_streamOpen{false};
+    /// Streaming holds silence and does not advance the cursor until `m_primeFrames` are
+    /// rendered, and again after each underrun, so the audio never loses its timing.
+    static constexpr double kStreamPrimeSec = 1.5; ///< Rendered audio required before playback starts
+    std::atomic<bool> m_primed{false};
+    size_t m_primeFrames = 0;
     int m_sampleRate = 44100;
     int m_channels = 1;
 

@@ -24,18 +24,38 @@ void audioCallback(void* pDeviceRaw, void* pOutput, const void* /*pInput*/, unsi
 
     if (self->m_streaming.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lock(self->m_mutex);
+        const bool open = self->m_streamOpen.load(std::memory_order_acquire);
         size_t cursor = self->m_cursor.load(std::memory_order_acquire);
         const size_t totalFrames = self->m_streamBuffer.size() / ch;
         const size_t remaining = (cursor < totalFrames) ? (totalFrames - cursor) : 0;
+
+        // Pre-roll (and re-roll after an underrun): wait for a cushion of rendered audio.
+        if (!self->m_primed.load(std::memory_order_acquire)) {
+            if (remaining >= self->m_primeFrames || !open) {
+                self->m_primed.store(true, std::memory_order_release);
+            } else {
+                std::memset(out, 0, frameCount * ch * sizeof(float));
+                return;
+            }
+        }
+
         const size_t toCopy = std::min<size_t>(frameCount, remaining);
         if (toCopy > 0) {
             std::memcpy(out, self->m_streamBuffer.data() + cursor * ch, toCopy * ch * sizeof(float));
         }
         if (toCopy < frameCount) {
             std::memset(out + toCopy * ch, 0, (frameCount - toCopy) * ch * sizeof(float));
-            if (!self->m_streamOpen.load(std::memory_order_acquire)) {
+            if (!open) {
+                // Stream finished: play out what is left, then stop.
+                self->m_cursor.store(cursor + toCopy, std::memory_order_release);
                 self->m_playing.store(false, std::memory_order_release);
+                return;
             }
+            // Underrun: the renderer is behind. Keep the cursor at the last sample played and
+            // re-prime, so the audio pauses in sync instead of skipping ahead.
+            self->m_cursor.store(cursor + toCopy, std::memory_order_release);
+            self->m_primed.store(false, std::memory_order_release);
+            return;
         }
         self->m_cursor.store(cursor + toCopy, std::memory_order_release);
         return;
@@ -131,6 +151,8 @@ bool AudioPlayer::startStream(int sampleRate, int channels) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_streamBuffer.clear();
     }
+    m_primeFrames = static_cast<size_t>(kStreamPrimeSec * sampleRate);
+    m_primed.store(false, std::memory_order_release);
     m_streaming.store(true, std::memory_order_release);
     m_streamOpen.store(true, std::memory_order_release);
     m_cursor.store(0, std::memory_order_release);
