@@ -1,7 +1,7 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
-#include "tainah_timing.h"
+#include "timing.h"
 #include <cassert>
 #include <limits>
 
@@ -20,7 +20,8 @@ int main() {
         o.target_consonant_ms = 100 / speed;
         for (double duration : {40., 150., 500., 1500.}) {
             o.duration_ms = duration;
-            // Reference: Tainah core CheckPara and TimeStretch.
+            // Reference: classic UTAU timing — velocity scales the consonant, the vowel is
+            // truncated when the note is shorter than the recording.
             const double base = 100 / speed;
             const double rate = std::min(1., 400 / std::max(duration - base, 1e-9));
             for (double t = 0; t <= duration; t += 0.5) {
