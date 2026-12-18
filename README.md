@@ -12,6 +12,7 @@
   - **Parameter Lanes:** Intensity, Modulation, Velocity, and Resampler Flags (`g`, `B`, `Y`, `C`, `D`, `N`, etc.).
 - **Multitrack Arrangement Layers:**
   - Multiple arrangement layers with ghost note preview, Mute/Solo/Ghost toggles, drag-and-drop reordering, customizable color and opacity, and right-click Volume and Stereo Pan controls.
+  - All layers and their settings are saved in the `.ust` file, and Undo/Redo covers the whole project (every layer, tempo, flags and layer settings).
 - **Voicebank, `.ust`, and Phonemizer Compatibility:**
   - Automatic **Shift-JIS (CP932) / UTF-8** decoding via `iconv`.
   - `.ust` import/export, recursive `oto.ini` loading, `.frq` frequency tables, `prefix.map` editor (`Tools -> Prefix Map...`), and clickable Voicebank Profile (`character.txt` + `readme.txt`).
@@ -27,7 +28,11 @@
 
 - `src/core/`: Models, `.ust` parser/writer, `oto.ini` parser, `prefix.map`, `.frq` codec, Shift-JIS/UTF-8 encoding, Japanese phonemizer, Mode2 pitch/envelope evaluation, and UTAU plugin protocol.
 - `src/audio/`: `SynthEngine` (multitrack stereo mixing, proportional short-note timing, note cache), `VoicebankCache`, `Resampler` (`Tainah-rt` / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
-- `src/ui/`: `MainWindow`, `PianoRollWidget`, `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
+- `src/ui/`: `MainWindow` (split into `MainWindow.cpp` core/editing, `MainWindowSetup.cpp` menus/toolbar/layout, `MainWindowLayers.cpp` layers panel, `MainWindowProject.cpp` file I/O and undo history), `PianoRollWidget`, `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
+
+### Multitrack `.ust` layout
+
+The first layer is written as a classic UTAU track, so classic UTAU can still open the file. Extra layers and per-layer settings come after the first `[#TRACKEND]` as `[#UTAURT_TRACK]` sections (`Index`, `Name`, `Flags`, `Volume`, `Pan`, `Color`, `Opacity`, `Muted`, `Solo`, `Visible`), each followed by that layer's notes and its own `[#TRACKEND]`. A single-layer project with default settings is saved as a plain classic `.ust`.
 
 ## Credits & Licenses
 
@@ -45,12 +50,34 @@
 - CMake (3.21+) & Ninja
 - Qt 6 (`Core`, `Gui`, `Widgets`, `OpenGL`, `OpenGLWidgets`, `Test`)
 - `iconv` (included in `glibc` on Linux)
+- To build the Tainah engine from source: Python 3, Git, and network access on the first build
+
+### Get the source
+`third_party/tainah-rt` and `third_party/wavtool-yawu` are git submodules:
+```bash
+git clone --recursive <repo-url>
+# or, in an existing clone:
+git submodule update --init
+```
 
 ### Compile
 ```bash
 cmake -S . -B build -G Ninja
 cmake --build build
 ```
+
+#### Tainah engine
+UTAU-RT links against `libtainah_motor.so.1`:
+- **aarch64:** the prebuilt library in `third_party/tainah-dist/` is used by default.
+- **Any other architecture (e.g. x86_64):** CMake builds it from `third_party/tainah-rt` using its `build.py`. The first build downloads the pinned WORLD synthesis base and runs Tainah's own ABI tests.
+
+To force either path, pass `-DUTAU_BUILD_TAINAH=ON` or `OFF`. To use another prebuilt library, pass `-DUTAU_TAINAH_PREBUILT=/path/to/libtainah_motor.so.1`.
+
+### Install
+```bash
+cmake --install build --prefix /usr/local
+```
+This installs `bin/utau-rt`, the private `lib/utau-rt/libtainah_motor.so.1` (found through a relative RPATH), and the third-party licenses under `share/licenses/utau-rt/`.
 
 ### Run Tests
 ```bash

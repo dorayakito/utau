@@ -16,6 +16,7 @@ class QCheckBox;
 class QCloseEvent;
 class QComboBox;
 class QDoubleSpinBox;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -70,6 +71,7 @@ private:
     void setupMenuBar();
     void setupToolBar();
     void setupCentralUi();
+    QGroupBox* createLayersPanel(QWidget* parent);
     void setupShortcuts();
     void applySettings();
     void loadDemoProject();
