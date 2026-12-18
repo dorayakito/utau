@@ -162,7 +162,13 @@ private:
     QSpinBox* m_velocitySpin = nullptr;
     QSpinBox* m_modulationSpin = nullptr;
     QDoubleSpinBox* m_portamentoSpin = nullptr;
-    QDoubleSpinBox* m_vibratoSpin = nullptr;
+    QDoubleSpinBox* m_vibratoSpin = nullptr;      ///< Length (% of the note tail)
+    QDoubleSpinBox* m_vibDepthSpin = nullptr;     ///< Depth (cents)
+    QDoubleSpinBox* m_vibPeriodSpin = nullptr;    ///< Period (ms)
+    QDoubleSpinBox* m_vibFadeInSpin = nullptr;    ///< Fade-in (% of vibrato)
+    QDoubleSpinBox* m_vibFadeOutSpin = nullptr;   ///< Fade-out (% of vibrato)
+    QDoubleSpinBox* m_vibPhaseSpin = nullptr;     ///< Phase (%)
+    QDoubleSpinBox* m_vibOffsetSpin = nullptr;    ///< Pitch offset (% of depth)
     QLineEdit* m_noteFlagsEdit = nullptr;
 
     QListWidget* m_otoList = nullptr;

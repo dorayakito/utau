@@ -476,6 +476,19 @@ void MainWindow::setupCentralUi() {
     m_vibratoSpin->setRange(0.0, 100.0);
     m_vibratoSpin->setDecimals(0);
     m_vibratoSpin->setSuffix("%");
+    auto makeVib = [&](double lo, double hi, int decimals, const char* suffix) {
+        auto* box = new QDoubleSpinBox(inspectorGroup);
+        box->setRange(lo, hi);
+        box->setDecimals(decimals);
+        box->setSuffix(suffix);
+        return box;
+    };
+    m_vibDepthSpin = makeVib(0.0, 300.0, 0, " ct");
+    m_vibPeriodSpin = makeVib(50.0, 1000.0, 0, " ms");
+    m_vibFadeInSpin = makeVib(0.0, 100.0, 0, "%");
+    m_vibFadeOutSpin = makeVib(0.0, 100.0, 0, "%");
+    m_vibPhaseSpin = makeVib(0.0, 100.0, 0, "%");
+    m_vibOffsetSpin = makeVib(-100.0, 100.0, 0, "%");
     m_noteFlagsEdit = new QLineEdit(inspectorGroup);
 
     grid->addWidget(new QLabel("Lyric:"), 0, 0);
@@ -496,6 +509,18 @@ void MainWindow::setupCentralUi() {
     grid->addWidget(m_vibratoSpin, 4, 1);
     grid->addWidget(new QLabel("Flags:"), 4, 2);
     grid->addWidget(m_noteFlagsEdit, 4, 3);
+    grid->addWidget(new QLabel("Depth:"), 5, 0);
+    grid->addWidget(m_vibDepthSpin, 5, 1);
+    grid->addWidget(new QLabel("Period:"), 5, 2);
+    grid->addWidget(m_vibPeriodSpin, 5, 3);
+    grid->addWidget(new QLabel("Fade in:"), 6, 0);
+    grid->addWidget(m_vibFadeInSpin, 6, 1);
+    grid->addWidget(new QLabel("Fade out:"), 6, 2);
+    grid->addWidget(m_vibFadeOutSpin, 6, 3);
+    grid->addWidget(new QLabel("Phase:"), 7, 0);
+    grid->addWidget(m_vibPhaseSpin, 7, 1);
+    grid->addWidget(new QLabel("Offset:"), 7, 2);
+    grid->addWidget(m_vibOffsetSpin, 7, 3);
 
     connect(m_lyricEdit, &QLineEdit::editingFinished, this, &MainWindow::onInspectorEdited);
     connect(m_noteNumSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
@@ -504,7 +529,10 @@ void MainWindow::setupCentralUi() {
     connect(m_velocitySpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
     connect(m_modulationSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
     connect(m_portamentoSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
-    connect(m_vibratoSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
+    for (QDoubleSpinBox* box : {m_vibratoSpin, m_vibDepthSpin, m_vibPeriodSpin, m_vibFadeInSpin,
+                                m_vibFadeOutSpin, m_vibPhaseSpin, m_vibOffsetSpin}) {
+        connect(box, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
+    }
     connect(m_noteFlagsEdit, &QLineEdit::editingFinished, this, &MainWindow::onInspectorEdited);
 
     sideLayout->addWidget(inspectorGroup);

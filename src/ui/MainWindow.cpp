@@ -498,7 +498,10 @@ void MainWindow::syncInspectorFromNote(int noteId) {
     m_velocitySpin->setEnabled(hasNote);
     m_modulationSpin->setEnabled(hasNote);
     m_portamentoSpin->setEnabled(hasNote);
-    m_vibratoSpin->setEnabled(hasNote);
+    for (QDoubleSpinBox* box : {m_vibratoSpin, m_vibDepthSpin, m_vibPeriodSpin, m_vibFadeInSpin,
+                                m_vibFadeOutSpin, m_vibPhaseSpin, m_vibOffsetSpin}) {
+        box->setEnabled(hasNote);
+    }
     m_noteFlagsEdit->setEnabled(hasNote);
 
     if (hasNote) {
@@ -510,6 +513,12 @@ void MainWindow::syncInspectorFromNote(int noteId) {
         m_modulationSpin->setValue(note->modulation);
         m_portamentoSpin->setValue(note->portamentoMs);
         m_vibratoSpin->setValue(note->vibratoLengthPct);
+        m_vibDepthSpin->setValue(note->vibratoDepthCents);
+        m_vibPeriodSpin->setValue(note->vibratoPeriodMs);
+        m_vibFadeInSpin->setValue(note->vbrFadeInPct);
+        m_vibFadeOutSpin->setValue(note->vbrFadeOutPct);
+        m_vibPhaseSpin->setValue(note->vbrPhasePct);
+        m_vibOffsetSpin->setValue(note->vbrPitchOffsetPct);
         m_noteFlagsEdit->setText(QString::fromStdString(note->flags));
     } else {
         m_lyricEdit->clear();
@@ -538,6 +547,12 @@ void MainWindow::onInspectorEdited() {
     }
     updated.portamentoMs = newPort;
     updated.vibratoLengthPct = m_vibratoSpin->value();
+    updated.vibratoDepthCents = m_vibDepthSpin->value();
+    updated.vibratoPeriodMs = m_vibPeriodSpin->value();
+    updated.vbrFadeInPct = m_vibFadeInSpin->value();
+    updated.vbrFadeOutPct = m_vibFadeOutSpin->value();
+    updated.vbrPhasePct = m_vibPhaseSpin->value();
+    updated.vbrPitchOffsetPct = m_vibOffsetSpin->value();
     updated.flags = m_noteFlagsEdit->text().toStdString();
 
     m_pianoRoll->updateNote(updated);
