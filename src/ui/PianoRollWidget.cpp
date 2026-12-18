@@ -511,16 +511,33 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
     p.fillRect(0, gridBottom, kKeyWidth, kParamLaneHeight, QColor(228, 231, 236));
     p.setPen(QColor(145, 155, 168));
     p.drawRect(0, gridBottom, kKeyWidth - 1, kParamLaneHeight - 1);
-    p.setPen(QColor(40, 48, 58));
     QString modeLabel = "Intensity";
-    if (m_paramMode == ParamMode::Velocity) modeLabel = "Velocity";
-    else if (m_paramMode == ParamMode::Modulation) modeLabel = "Modulation";
-    else if (m_paramMode == ParamMode::Envelope) modeLabel = "Envelope";
-    else if (m_paramMode == ParamMode::PitchBend) modeLabel = "PitchBend";
-    else if (m_paramMode == ParamMode::Flag) modeLabel = m_flagLabel;
-    p.drawText(QRect(4, gridBottom + 4, kKeyWidth - 8, 18), Qt::AlignCenter, modeLabel);
-    p.setPen(QColor(70, 80, 95));
-    p.drawText(QRect(4, gridBottom + 24, kKeyWidth - 8, 18), Qt::AlignCenter, "[!][A][w][P][~]");
+    QString rangeLabel = "0 – 200";
+    if (m_paramMode == ParamMode::Velocity) { modeLabel = "Velocity"; }
+    else if (m_paramMode == ParamMode::Modulation) { modeLabel = "Modulation"; }
+    else if (m_paramMode == ParamMode::Envelope) { modeLabel = "Envelope"; rangeLabel = "volume · p1–p5"; }
+    else if (m_paramMode == ParamMode::PitchBend) { modeLabel = "PitchBend"; rangeLabel = "±1200 ct"; }
+    else if (m_paramMode == ParamMode::Flag) {
+        modeLabel = m_flagLabel;
+        rangeLabel = QString("%1 … %2").arg(m_flagMin).arg(m_flagMax);
+    }
+    p.save();
+    QFont titleFont = p.font();
+    titleFont.setBold(true);
+    p.setFont(titleFont);
+    p.setPen(QColor(40, 48, 58));
+    const QFontMetrics titleMetrics(titleFont);
+    p.drawText(QRect(10, gridBottom + 10, kKeyWidth - 16, 18), Qt::AlignLeft | Qt::AlignVCenter,
+               titleMetrics.elidedText(modeLabel, Qt::ElideRight, kKeyWidth - 16));
+    QFont subFont = p.font();
+    subFont.setBold(false);
+    subFont.setPointSizeF(std::max(7.0, subFont.pointSizeF() * 0.88));
+    p.setFont(subFont);
+    p.setPen(QColor(112, 122, 136));
+    const QFontMetrics subMetrics(subFont);
+    p.drawText(QRect(10, gridBottom + 30, kKeyWidth - 16, 16), Qt::AlignLeft | Qt::AlignVCenter,
+               subMetrics.elidedText(rangeLabel, Qt::ElideRight, kKeyWidth - 16));
+    p.restore();
 }
 
 void PianoRollWidget::drawRuler(QPainter& p, const QRect& area) {
@@ -846,14 +863,66 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
     p.restore();
 }
 
+namespace {
+
+/// One value bar of a parameter lane: rounded, with a light vertical gradient. Positive bars are
+/// blue and negative (bipolar) bars orange. Selected notes are drawn stronger.
+void drawValueBar(QPainter& p, int x, int yTop, int yBottom, bool selected, bool negative) {
+    const int w = 9;
+    const QRect r(x, std::min(yTop, yBottom), w, std::max(2, std::abs(yBottom - yTop)));
+    QLinearGradient g(r.topLeft(), r.bottomLeft());
+    if (negative) {
+        g.setColorAt(0.0, selected ? QColor(246, 150, 92) : QColor(232, 176, 134));
+        g.setColorAt(1.0, selected ? QColor(206, 102, 44) : QColor(190, 130, 88));
+    } else {
+        g.setColorAt(0.0, selected ? QColor(104, 188, 232) : QColor(164, 200, 224));
+        g.setColorAt(1.0, selected ? QColor(34, 116, 178) : QColor(112, 156, 190));
+    }
+    QPainterPath path;
+    path.addRoundedRect(QRectF(r), 3.0, 3.0);
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.fillPath(path, g);
+    p.setPen(QPen(QColor(30, 70, 100, selected ? 170 : 90), 1.0));
+    p.setBrush(Qt::NoBrush);
+    p.drawPath(path);
+    p.restore();
+}
+
+/// Numeric readout above a selected bar.
+void drawValueReadout(QPainter& p, int x, int yAnchor, const QString& text) {
+    p.save();
+    QFont f = p.font();
+    f.setBold(true);
+    f.setPointSizeF(std::max(6.5, f.pointSizeF() * 0.8));
+    p.setFont(f);
+    const QRect box(x - 4, yAnchor - 15, 40, 13);
+    p.setPen(QColor(36, 96, 140));
+    p.drawText(box, Qt::AlignLeft | Qt::AlignVCenter, text);
+    p.restore();
+}
+
+} // namespace
+
 void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
     p.save();
     p.setClipRect(area);
-    p.fillRect(area, QColor(240, 243, 247));
+    QLinearGradient laneBg(area.topLeft(), area.bottomLeft());
+    laneBg.setColorAt(0.0, QColor(246, 248, 251));
+    laneBg.setColorAt(1.0, QColor(234, 238, 243));
+    p.fillRect(area, laneBg);
 
     const int midY = area.top() + area.height() / 2;
-    p.setPen(QColor(200, 208, 218));
+    // Quarter gridlines (dotted) and a solid baseline, so values can be read against them.
+    p.setPen(QPen(QColor(208, 215, 224), 1, Qt::DotLine));
+    for (int q = 1; q <= 3; ++q) {
+        if (q == 2) continue;
+        const int y = area.top() + area.height() * q / 4;
+        p.drawLine(area.left(), y, area.right(), y);
+    }
+    p.setPen(QPen(QColor(178, 188, 200), 1));
     p.drawLine(area.left(), midY, area.right(), midY);
+
 
     if (m_paramMode == ParamMode::Envelope) {
         for (const auto& note : m_notes) {
@@ -904,6 +973,7 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
 
             QPainterPath pbPath;
             bool first = true;
+            int lastX = 0;
             for (size_t i = 0; i < note.pitchBend.size(); ++i) {
                 const int tick = note.startTick + static_cast<int>((i * 5.0 + note.pbStartMs) / msPerTick);
                 const int x = tickToX(tick);
@@ -915,8 +985,16 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
                 } else {
                     pbPath.lineTo(x, y);
                 }
+                lastX = x;
             }
-            p.setPen(QPen(QColor(215, 65, 45), 1.8));
+            if (!first) {
+                QPainterPath fillPath = pbPath;
+                fillPath.lineTo(lastX, midY);
+                fillPath.lineTo(tickToX(note.startTick + static_cast<int>(note.pbStartMs / msPerTick)), midY);
+                fillPath.closeSubpath();
+                p.fillPath(fillPath, QColor(215, 65, 45, 34));
+            }
+            p.setPen(QPen(QColor(215, 65, 45), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
             p.drawPath(pbPath);
         }
     } else if (m_paramMode == ParamMode::Flag) {
@@ -934,19 +1012,15 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
                 const double norm = val / static_cast<double>(std::max(1, std::max(-m_flagMin, m_flagMax)));
                 const int barH = static_cast<int>(std::abs(norm) * (area.height() * 0.44));
                 const int barY = (norm >= 0.0) ? (midY - barH) : midY;
-                const QColor col = (norm >= 0.0)
-                    ? (selected ? QColor(52, 148, 198) : QColor(115, 165, 195))
-                    : (selected ? QColor(225, 115, 55) : QColor(205, 140, 95));
-                p.fillRect(x, barY, 7, std::max(2, barH), col);
-                p.setPen(QColor(48, 72, 92));
-                p.drawRect(x, barY, 7, std::max(2, barH));
+                const int barBottom = (norm >= 0.0) ? midY : (midY + barH);
+                drawValueBar(p, x, barY, barBottom, selected, norm < 0.0);
+                if (selected) drawValueReadout(p, x, (norm >= 0.0) ? barY : barBottom, QString::number(static_cast<int>(std::round(val))));
             } else {
                 const double ratio = (val - m_flagMin) / static_cast<double>(m_flagMax - m_flagMin);
                 const int barH = static_cast<int>(ratio * (area.height() - 10));
                 const int barY = area.bottom() - 4 - barH;
-                p.fillRect(x, barY, 7, std::max(2, barH), selected ? QColor(52, 148, 198) : QColor(115, 165, 195));
-                p.setPen(QColor(48, 92, 122));
-                p.drawRect(x, barY, 7, std::max(2, barH));
+                drawValueBar(p, x, barY, area.bottom() - 4, selected, false);
+                if (selected) drawValueReadout(p, x, barY, QString::number(static_cast<int>(std::round(val))));
             }
         }
     } else {
@@ -963,9 +1037,8 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
             const int barY = area.bottom() - 4 - barH;
             const bool selected = (m_selectedIds.count(note.id) > 0 || note.id == m_selectedNoteId);
 
-            p.fillRect(x, barY, 7, barH, selected ? QColor(52, 148, 198) : QColor(115, 165, 195));
-            p.setPen(QColor(48, 92, 122));
-            p.drawRect(x, barY, 7, barH);
+            drawValueBar(p, x, barY, area.bottom() - 4, selected, false);
+            if (selected) drawValueReadout(p, x, barY, QString::number(val));
         }
     }
 
