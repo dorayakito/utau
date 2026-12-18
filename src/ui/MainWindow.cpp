@@ -3,6 +3,7 @@
 #include "core/PitchCurve.hpp"
 #include "ui/OtoEditorWidget.hpp"
 #include "ui/PianoRollWidget.hpp"
+#include "ui/RenderProgressOverlay.hpp"
 #include "ui/VoicebankDialogs.hpp"
 
 #include <QAction>
@@ -72,46 +73,36 @@ MainWindow::MainWindow(QWidget* parent)
 }
 
 void MainWindow::setupRenderProgressBar() {
-    m_renderBar = new QProgressBar(this);
-    m_renderBar->setFixedWidth(170);
-    m_renderBar->setFixedHeight(14);
-    m_renderBar->setTextVisible(true);
-    m_renderBar->setAlignment(Qt::AlignCenter);
-    m_renderBar->setFormat("Resampling %v/%m");
-    m_renderBar->setStyleSheet(
-        "QProgressBar { border: 1px solid #8A94A3; border-radius: 3px; background: #F2F4F7;"
-        " color: #1B1F24; font-size: 10px; }"
-        "QProgressBar::chunk { background: #00A5E1; border-radius: 2px; }");
-    m_renderBar->hide();
-    statusBar()->addPermanentWidget(m_renderBar);
+    // Floating panel over the piano roll (classic UTAU render dialog style)
+    m_renderOverlay = new RenderProgressOverlay(this);
+    m_renderOverlay->hide();
 
     m_renderBarHideTimer = new QTimer(this);
     m_renderBarHideTimer->setSingleShot(true);
-    m_renderBarHideTimer->setInterval(700);
+    m_renderBarHideTimer->setInterval(500);
     connect(m_renderBarHideTimer, &QTimer::timeout, this, [this]() {
-        m_renderBar->hide();
+        m_renderOverlay->hide();
         m_renderProgress.total.store(0, std::memory_order_relaxed);
     });
 }
 
 void MainWindow::updateRenderProgress() {
-    if (!m_renderBar) return;
+    if (!m_renderOverlay) return;
     const int total = m_renderProgress.total.load(std::memory_order_relaxed);
     if (total <= 0) {
-        if (!m_renderBarHideTimer->isActive()) m_renderBar->hide();
+        if (!m_renderBarHideTimer->isActive()) m_renderOverlay->hide();
         return;
     }
     const int done = std::clamp(m_renderProgress.done.load(std::memory_order_relaxed), 0, total);
-    if (m_renderBar->maximum() != total) m_renderBar->setMaximum(total);
-    m_renderBar->setValue(done);
+    m_renderOverlay->setProgress(QString::fromStdString(m_renderProgress.currentAlias()), done, total);
+    m_renderOverlay->placeAtTopCenter(m_pianoRoll, m_pianoRoll->rect());
     if (done >= total) {
-        m_renderBar->setFormat("Resampled %m notes");
         if (!m_renderBarHideTimer->isActive()) m_renderBarHideTimer->start();
     } else {
         m_renderBarHideTimer->stop();
-        m_renderBar->setFormat("Resampling %v/%m");
     }
-    m_renderBar->show();
+    m_renderOverlay->show();
+    m_renderOverlay->raise();
 }
 
 MainWindow::~MainWindow() {
@@ -434,7 +425,7 @@ void MainWindow::haltPlayback() {
     stopRenderThread();
     m_player.stop();
     m_renderBarHideTimer->stop();
-    m_renderBar->hide();
+    m_renderOverlay->hide();
     m_renderProgress.reset();
 }
 

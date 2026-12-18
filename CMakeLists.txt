@@ -136,6 +136,8 @@ add_executable(utau-rt
     src/ui/OtoEditorWidget.cpp
     src/ui/OtoEditorWidget.hpp
     src/ui/PianoRollWidget.cpp
+    src/ui/RenderProgressOverlay.cpp
+    src/ui/RenderProgressOverlay.hpp
     src/ui/PianoRollWidget.hpp
     src/ui/SettingsDialog.cpp
     src/ui/SettingsDialog.hpp

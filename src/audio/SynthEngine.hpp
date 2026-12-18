@@ -25,7 +25,19 @@ struct RenderProgress {
     void reset() {
         done.store(0, std::memory_order_relaxed);
         total.store(0, std::memory_order_relaxed);
+        setCurrentAlias("");
     }
+    /// Alias (oto alias, or the lyric) of the note being resampled, for the UI.
+    void setCurrentAlias(const std::string& alias) {
+        std::lock_guard<std::mutex> lock(m_aliasMutex);
+        m_currentAlias = alias;
+    }
+    std::string currentAlias() const {
+        std::lock_guard<std::mutex> lock(m_aliasMutex);
+        return m_currentAlias;
+    }
+    mutable std::mutex m_aliasMutex;
+    std::string m_currentAlias;
     /// 0..1, or -1 when nothing is being tracked.
     double fraction() const {
         const int t = total.load(std::memory_order_relaxed);

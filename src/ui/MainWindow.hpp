@@ -26,6 +26,7 @@ class QProgressBar;
 class QSpinBox;
 class QTabWidget;
 class QTimer;
+class RenderProgressOverlay;
 
 namespace utau::ui {
 
@@ -135,7 +136,7 @@ private:
     std::atomic<bool> m_renderCancel{false};
     std::thread m_renderThread;
     audio::RenderProgress m_renderProgress; ///< Written by the render thread, polled by the UI
-    QProgressBar* m_renderBar = nullptr;
+    RenderProgressOverlay* m_renderOverlay = nullptr;
     QTimer* m_renderBarHideTimer = nullptr;
 
     static constexpr size_t kMaxUndoSteps = 128;

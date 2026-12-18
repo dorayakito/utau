@@ -40,6 +40,9 @@ public:
     /// When on, editing the end of a note's envelope mirrors onto the start of the next
     /// adjacent note (and vice versa), and crossfade drags also shape both envelopes.
     void setEnvelopeLink(bool on) { m_envelopeLink = on; }
+    /// Solid note bodies (toggled with X) instead of translucent outlines.
+    bool solidNotes() const { return m_solidNotes; }
+    void setSolidNotes(bool on) { m_solidNotes = on; update(); }
     bool envelopeLink() const { return m_envelopeLink; }
 
     void setNotes(std::vector<core::Note> notes);
@@ -161,6 +164,7 @@ private:
     std::vector<GhostTrack> m_ghostTracks;
     std::vector<Crossfade> m_crossfades;
     bool m_envelopeLink = true;
+    bool m_solidNotes = false;
     int m_dragCrossfadeIdx = -1;
     QColor m_activeTrackColor = QColor(0, 165, 225);
     double m_activeTrackOpacity = 1.0;

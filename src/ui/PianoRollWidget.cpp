@@ -669,6 +669,11 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
         fill.setAlpha(static_cast<int>(std::round((selected ? 140.0 : 120.0) * activeOp)));
         QColor border = selected ? QColor(225, 30, 175) : activeBase;
         border.setAlpha(static_cast<int>(std::round(255.0 * (selected ? std::max(0.45, activeOp) : activeOp))));
+        if (m_solidNotes) {
+            fill = selected ? QColor(236, 96, 200) : activeBase.lighter(115);
+            fill.setAlpha(255);
+            border = selected ? QColor(160, 20, 120) : activeBase.darker(140);
+        }
 
         p.setBrush(fill);
         p.setPen(QPen(border, 1.0));
@@ -1755,6 +1760,10 @@ bool PianoRollWidget::event(QEvent* event) {
 }
 
 void PianoRollWidget::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_X && event->modifiers() == Qt::NoModifier) {
+        setSolidNotes(!m_solidNotes);
+        return;
+    }
     if (event->key() == Qt::Key_Delete || event->key() == Qt::Key_Backspace) {
         deleteSelectedNote();
         return;

@@ -216,6 +216,7 @@ std::vector<const core::Track*> audibleTracks(const core::Project& project) {
 void beginProgress(RenderProgress* progress, const std::vector<const core::Track*>& tracks, int startTick) {
     if (!progress) return;
     progress->done.store(0, std::memory_order_relaxed);
+    progress->setCurrentAlias("");
     progress->total.store(countRenderableNotes(tracks, startTick), std::memory_order_relaxed);
 }
 
@@ -678,8 +679,11 @@ RenderResult SynthEngine::renderTrack(
         if (cancelFlag && cancelFlag->load(std::memory_order_acquire)) {
             return res;
         }
-        if (progress) progress->done.store(progressBase + static_cast<int>(k), std::memory_order_relaxed);
         const auto& s = sched[k];
+        if (progress) {
+            progress->done.store(progressBase + static_cast<int>(k), std::memory_order_relaxed);
+            progress->setCurrentAlias(s.oto ? s.oto->alias : sorted[s.origIdx].lyric);
+        }
         if (s.actualEndSec <= 0.0) {
             if (prevTailUnfaded && prevEndSample > 0) {
                 fadeOutPrevTail(prevEndSample);
