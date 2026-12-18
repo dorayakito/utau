@@ -1,0 +1,3 @@
+# Third-party code is excluded from GitHub's language statistics
+third_party/** linguist-vendored
+src/tainah/core/** linguist-vendored
