@@ -133,15 +133,29 @@ void finalizeUstNotePitch(Note& currentNote, UstPendingPitch& pending) {
 Project parseUst(const std::string& rawBytes) {
     const std::string text = toUtf8(rawBytes);
     Project project;
+    project.tracks.clear();
+    project.tracks.emplace_back();
 
-    enum class SectionType { None, Setting, Note, Other };
+    enum class SectionType { None, Setting, Note, TrackMeta, Other };
     SectionType currentSection = SectionType::None;
     Note currentNote;
     bool hasPendingNote = false;
     int currentTick = 0;
     int nextId = 1;
+    size_t noteTrack = 0;   // track receiving note sections (advanced by [#TRACKEND])
+    Track* metaTrack = nullptr; // track addressed by the current [#UTAURT_TRACK] section
 
     UstPendingPitch pendingPitch;
+
+    auto trackAt = [&](size_t idx) -> Track& {
+        while (project.tracks.size() <= idx) {
+            Track t;
+            t.id = static_cast<int>(project.tracks.size()) + 1;
+            t.name = "Layer " + std::to_string(t.id);
+            project.tracks.push_back(std::move(t));
+        }
+        return project.tracks[idx];
+    };
 
     auto flushPendingNote = [&]() {
         if (!hasPendingNote) return;
@@ -151,7 +165,7 @@ Project parseUst(const std::string& rawBytes) {
         currentNote.startTick = currentTick;
         currentTick += currentNote.lengthTicks;
         if (currentNote.lyric != "R" && currentNote.lyric != "r") {
-            project.notes.push_back(currentNote);
+            trackAt(noteTrack).notes.push_back(currentNote);
         }
         hasPendingNote = false;
     };
@@ -165,12 +179,19 @@ Project parseUst(const std::string& rawBytes) {
         if (line.front() == '[' && line.back() == ']') {
             flushPendingNote();
             const std::string sec = line.substr(1, line.size() - 2);
+            metaTrack = nullptr;
             if (sec == "#SETTING") {
                 currentSection = SectionType::Setting;
             } else if (isNoteSection(sec)) {
                 currentSection = SectionType::Note;
                 currentNote = Note{};
                 hasPendingNote = true;
+            } else if (sec == "#TRACKEND") {
+                currentSection = SectionType::Other;
+                ++noteTrack;
+                currentTick = 0;
+            } else if (sec == "#UTAURT_TRACK") {
+                currentSection = SectionType::TrackMeta;
             } else {
                 currentSection = SectionType::Other;
             }
@@ -193,13 +214,34 @@ Project parseUst(const std::string& rawBytes) {
                 project.globalFlags = val;
             } else if (key == "Mode2") {
                 project.mode2 = (val == "True" || val == "true" || val == "1");
+            } else if (key == "UtauRtActiveTrack") {
+                project.activeTrackIndex = std::max(0, parseIntOr(val, 0));
             }
         } else if (currentSection == SectionType::Note && hasPendingNote) {
             parseUstNoteProperty(key, val, currentNote, pendingPitch, project.tempo);
+        } else if (currentSection == SectionType::TrackMeta) {
+            if (key == "Index") {
+                metaTrack = &trackAt(static_cast<size_t>(std::clamp(parseIntOr(val, 0), 0, 255)));
+                continue;
+            }
+            if (!metaTrack) continue;
+            if (key == "Name") metaTrack->name = val;
+            else if (key == "Flags") metaTrack->globalFlags = val;
+            else if (key == "Volume") metaTrack->volume = std::clamp(parseDoubleOr(val, 1.0), 0.0, 2.0);
+            else if (key == "Pan") metaTrack->pan = std::clamp(parseDoubleOr(val, 0.0), -1.0, 1.0);
+            else if (key == "Color") metaTrack->color = val;
+            else if (key == "Opacity") metaTrack->opacity = std::clamp(parseDoubleOr(val, 1.0), 0.1, 1.0);
+            else if (key == "Muted") metaTrack->muted = (val == "True" || val == "1");
+            else if (key == "Solo") metaTrack->solo = (val == "True" || val == "1");
+            else if (key == "Visible") metaTrack->visible = !(val == "False" || val == "0");
         }
     }
 
     flushPendingNote();
+
+    // Tracks are only created when a note or [#UTAURT_TRACK] section references them,
+    // so the trailing [#TRACKEND] of a classic file never adds an empty layer.
+    project.normalizeTracks();
     return project;
 }
 

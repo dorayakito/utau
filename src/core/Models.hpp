@@ -121,18 +121,46 @@ struct Track {
     bool muted = false;
     bool solo = false;
     bool visible = true;
+
+    bool operator==(const Track&) const = default;
 };
 
 /// Top-level UTAU-RT project.
+///
+/// Notes live exclusively inside `tracks` (single source of truth). A project
+/// always holds at least one track; use `activeTrack()` to reach the layer
+/// currently being edited.
 struct Project {
     std::string name = "Untitled";
     double tempo = 120.0;
     std::string globalFlags;
     std::string voiceDir;
-    std::vector<Note> notes;
-    std::vector<Track> tracks;
+    std::vector<Track> tracks{Track{}};
     int activeTrackIndex = 0;
     bool mode2 = true;
+
+    /// Guarantees the "at least one track" invariant and a valid active index.
+    void normalizeTracks() {
+        if (tracks.empty()) tracks.emplace_back();
+        if (activeTrackIndex < 0 || activeTrackIndex >= static_cast<int>(tracks.size())) {
+            activeTrackIndex = 0;
+        }
+    }
+
+    Track& activeTrack() {
+        normalizeTracks();
+        return tracks[static_cast<size_t>(activeTrackIndex)];
+    }
+
+    const Track& activeTrack() const {
+        static const Track kEmpty{};
+        if (tracks.empty()) return kEmpty;
+        const int idx = (activeTrackIndex >= 0 && activeTrackIndex < static_cast<int>(tracks.size()))
+            ? activeTrackIndex : 0;
+        return tracks[static_cast<size_t>(idx)];
+    }
+
+    bool operator==(const Project&) const = default;
 };
 
 } // namespace utau::core

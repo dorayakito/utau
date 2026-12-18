@@ -81,6 +81,9 @@ private:
     void refreshRecentMenu();
     void syncInspectorFromNote(int noteId);
     void pushUndoSnapshot();
+    void resetHistory();
+    void applyProjectToUi();
+    void restoreHistoryState(core::Project state);
     void refreshOtoList();
     void scanSingersFolder();
     void loadVoicebankDirectory(const QString& dir);
@@ -89,7 +92,6 @@ private:
     void applyAutoCrossfade();
     void resetAllEnvelopes();
     void applyBatchLyrics();
-    void ensureDefaultTrack();
     void syncActiveTrackFromRoll();
     void switchActiveTrack(int index);
     void refreshLayersList();
@@ -122,9 +124,10 @@ private:
     std::atomic<bool> m_renderCancel{false};
     std::thread m_renderThread;
 
-    std::vector<std::vector<core::Note>> m_undoStack;
-    std::vector<std::vector<core::Note>> m_redoStack;
-    std::vector<core::Note> m_lastCommittedNotes;
+    static constexpr size_t kMaxUndoSteps = 128;
+    std::vector<core::Project> m_undoStack;
+    std::vector<core::Project> m_redoStack;
+    core::Project m_lastCommitted; ///< Last state recorded in history (diff base for the next step)
     bool m_applyingHistory = false;
 
     QLabel* m_vbIconLabel = nullptr;

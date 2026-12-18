@@ -178,10 +178,6 @@ void SynthEngine::clearCache() {
 }
 
 RenderResult SynthEngine::renderProject(const core::Project& project, VoicebankCache& cache, int startTick) const {
-    if (project.tracks.empty()) {
-        return renderTrack(project, project.notes, project.globalFlags, cache, startTick);
-    }
-
     RenderResult master;
     master.sampleRate = kDefaultSampleRate;
     master.channels = 2;
@@ -251,14 +247,13 @@ bool SynthEngine::renderProjectStreaming(
         onChunk(std::move(stereo));
     };
 
-    // Fast streaming path for single active track (or legacy trackless project)
-    if (project.tracks.empty() || activeTracks.size() == 1) {
-        const auto& notes = project.tracks.empty() ? project.notes : activeTracks[0]->notes;
-        const std::string flags = project.tracks.empty()
-            ? project.globalFlags
-            : (activeTracks[0]->globalFlags.empty() ? project.globalFlags : activeTracks[0]->globalFlags);
-        const double volume = project.tracks.empty() ? 1.0 : activeTracks[0]->volume;
-        const double pan = project.tracks.empty() ? 0.0 : activeTracks[0]->pan;
+    // Fast streaming path for a single active track
+    if (activeTracks.size() == 1) {
+        const auto& notes = activeTracks[0]->notes;
+        const std::string flags = activeTracks[0]->globalFlags.empty()
+            ? project.globalFlags : activeTracks[0]->globalFlags;
+        const double volume = activeTracks[0]->volume;
+        const double pan = activeTracks[0]->pan;
 
         size_t emittedFrames = 0;
         const std::function<void(size_t, const std::vector<float>&)> safeCb =

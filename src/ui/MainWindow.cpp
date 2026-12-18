@@ -323,6 +323,7 @@ void MainWindow::setupToolBar() {
         setDirty(true);
     });
     connect(m_bpmSpin, &QAbstractSpinBox::editingFinished, this, [this]() {
+        pushUndoSnapshot();
         m_pianoRoll->setFocus(Qt::OtherFocusReason);
     });
     row1->addWidget(m_bpmSpin);
@@ -401,7 +402,7 @@ void MainWindow::setupToolBar() {
     connect(m_mode2Check, &QCheckBox::toggled, [this](bool checked) {
         m_project.mode2 = checked;
         m_pianoRoll->setMode2(checked);
-        setDirty(true);
+        pushUndoSnapshot();
     });
     row1->addWidget(m_mode2Check);
 
@@ -500,6 +501,9 @@ void MainWindow::setupToolBar() {
     connect(m_globalFlagsEdit, &QLineEdit::textChanged, [this](const QString& text) {
         m_project.globalFlags = text.toStdString();
         setDirty(true);
+    });
+    connect(m_globalFlagsEdit, &QLineEdit::editingFinished, this, [this]() {
+        pushUndoSnapshot();
     });
     row2->addWidget(m_globalFlagsEdit);
 
@@ -666,7 +670,7 @@ void MainWindow::setupCentralUi() {
         }
         refreshLayersList();
         updateGhostTracks();
-        setDirty(true);
+        pushUndoSnapshot();
     };
     m_layersList = layerList;
 
@@ -792,6 +796,7 @@ void MainWindow::setupCentralUi() {
         });
 
         menu.exec(m_layersList->viewport()->mapToGlobal(pos));
+        pushUndoSnapshot();
     });
     connect(m_layersList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (!item) return;
@@ -804,7 +809,7 @@ void MainWindow::setupCentralUi() {
         if (ok && !name.trimmed().isEmpty()) {
             m_project.tracks[static_cast<size_t>(idx)].name = name.trimmed().toStdString();
             refreshLayersList();
-            setDirty(true);
+            pushUndoSnapshot();
         }
     });
     layersLayout->addWidget(m_layersList);
@@ -821,17 +826,17 @@ void MainWindow::setupCentralUi() {
         m_project.tracks.push_back(std::move(t));
         refreshLayersList();
         switchActiveTrack(static_cast<int>(m_project.tracks.size()) - 1);
-        setDirty(true);
+        pushUndoSnapshot();
     });
     connect(delLayerBtn, &QPushButton::clicked, this, [this]() {
         if (m_project.tracks.size() <= 1) return;
+        syncActiveTrackFromRoll();
         const int idx = m_project.activeTrackIndex;
         if (idx >= 0 && static_cast<size_t>(idx) < m_project.tracks.size()) {
             m_project.tracks.erase(m_project.tracks.begin() + idx);
             m_project.activeTrackIndex = std::clamp(idx - 1, 0, static_cast<int>(m_project.tracks.size()) - 1);
-            refreshLayersList();
-            switchActiveTrack(m_project.activeTrackIndex);
-            setDirty(true);
+            applyProjectToUi();
+            pushUndoSnapshot();
         }
     });
     connect(muteLayerBtn, &QPushButton::clicked, this, [this]() {
@@ -840,6 +845,7 @@ void MainWindow::setupCentralUi() {
             auto& tr = m_project.tracks[static_cast<size_t>(idx)];
             tr.muted = !tr.muted;
             refreshLayersList();
+            pushUndoSnapshot();
         }
     });
     connect(soloLayerBtn, &QPushButton::clicked, this, [this]() {
@@ -848,6 +854,7 @@ void MainWindow::setupCentralUi() {
             auto& tr = m_project.tracks[static_cast<size_t>(idx)];
             tr.solo = !tr.solo;
             refreshLayersList();
+            pushUndoSnapshot();
         }
     });
     connect(ghostLayerBtn, &QPushButton::clicked, this, [this]() {
@@ -857,6 +864,7 @@ void MainWindow::setupCentralUi() {
             tr.visible = !tr.visible;
             refreshLayersList();
             updateGhostTracks();
+            pushUndoSnapshot();
         }
     });
 
@@ -960,7 +968,7 @@ void MainWindow::loadDemoProject() {
         n.noteNum = pitch;
         n.lyric = lyric;
         n.intensity = 100 + (id % 3) * 15;
-        m_project.notes.push_back(n);
+        m_project.activeTrack().notes.push_back(n);
         tick += core::kTicksPerBeat;
     }
 
@@ -971,15 +979,8 @@ void MainWindow::loadDemoProject() {
     m_globalFlagsEdit->setText(m_settings.defaultFlags);
     m_globalFlagsEdit->blockSignals(false);
 
-    m_pianoRoll->setTempo(m_project.tempo);
-    m_pianoRoll->setMode2(m_project.mode2);
-    m_undoStack.clear();
-    m_redoStack.clear();
-    m_lastCommittedNotes = m_project.notes;
-    ensureDefaultTrack();
-    refreshLayersList();
-    m_pianoRoll->setNotes(m_project.notes);
-    updateGhostTracks();
+    applyProjectToUi();
+    resetHistory();
     setDirty(false);
 }
 
@@ -1032,17 +1033,61 @@ bool MainWindow::maybeSaveChanges() {
     return true;
 }
 
+namespace {
+
+/// History compares project content only: switching the active layer is navigation, not an edit.
+bool sameProjectContent(const core::Project& a, const core::Project& b) {
+    if (a.activeTrackIndex == b.activeTrackIndex) return a == b;
+    core::Project tmp = b;
+    tmp.activeTrackIndex = a.activeTrackIndex;
+    return a == tmp;
+}
+
+} // namespace
+
 void MainWindow::pushUndoSnapshot() {
     if (m_applyingHistory) return;
-    if (m_lastCommittedNotes != m_pianoRoll->notes()) {
-        m_undoStack.push_back(m_lastCommittedNotes);
-        if (m_undoStack.size() > 64) {
+    syncActiveTrackFromRoll();
+    if (!sameProjectContent(m_lastCommitted, m_project)) {
+        m_undoStack.push_back(m_lastCommitted);
+        if (m_undoStack.size() > kMaxUndoSteps) {
             m_undoStack.erase(m_undoStack.begin());
         }
         m_redoStack.clear();
-        m_lastCommittedNotes = m_pianoRoll->notes();
+        m_lastCommitted = m_project;
         setDirty(true);
     }
+}
+
+void MainWindow::resetHistory() {
+    syncActiveTrackFromRoll();
+    m_undoStack.clear();
+    m_redoStack.clear();
+    m_lastCommitted = m_project;
+}
+
+void MainWindow::applyProjectToUi() {
+    const bool prevApplying = m_applyingHistory;
+    m_applyingHistory = true;
+    m_project.normalizeTracks();
+
+    m_bpmSpin->blockSignals(true);
+    m_bpmSpin->setValue(m_project.tempo);
+    m_bpmSpin->blockSignals(false);
+    m_mode2Check->blockSignals(true);
+    m_mode2Check->setChecked(m_project.mode2);
+    m_mode2Check->blockSignals(false);
+    m_globalFlagsEdit->blockSignals(true);
+    m_globalFlagsEdit->setText(QString::fromStdString(m_project.globalFlags));
+    m_globalFlagsEdit->blockSignals(false);
+
+    m_pianoRoll->setTempo(m_project.tempo);
+    m_pianoRoll->setMode2(m_project.mode2);
+    refreshLayersList();
+    const auto& active = m_project.activeTrack();
+    m_pianoRoll->setNotes(active.notes);
+    updateGhostTracks();
+    m_applyingHistory = prevApplying;
 }
 
 void MainWindow::refreshOtoList() {
@@ -1176,24 +1221,8 @@ void MainWindow::applyBatchLyrics() {
     onNotesChanged();
 }
 
-void MainWindow::ensureDefaultTrack() {
-    if (m_project.tracks.empty()) {
-        core::Track t;
-        t.id = 1;
-        t.name = "Layer 1";
-        t.notes = m_project.notes;
-        m_project.tracks.push_back(std::move(t));
-        m_project.activeTrackIndex = 0;
-    }
-    m_project.activeTrackIndex = std::clamp(m_project.activeTrackIndex, 0,
-                                            static_cast<int>(m_project.tracks.size()) - 1);
-}
-
 void MainWindow::syncActiveTrackFromRoll() {
-    ensureDefaultTrack();
-    const int idx = m_project.activeTrackIndex;
-    m_project.tracks[static_cast<size_t>(idx)].notes = m_pianoRoll->notes();
-    m_project.notes = m_pianoRoll->notes();
+    m_project.activeTrack().notes = m_pianoRoll->notes();
 }
 
 void MainWindow::switchActiveTrack(int index) {
@@ -1205,11 +1234,10 @@ void MainWindow::switchActiveTrack(int index) {
     }
     m_project.activeTrackIndex = index;
     const auto& active = m_project.tracks[static_cast<size_t>(index)];
-    m_project.notes = active.notes;
-    m_undoStack.clear();
-    m_redoStack.clear();
-    m_lastCommittedNotes = m_project.notes;
-    m_pianoRoll->setNotes(m_project.notes);
+    const bool prevApplying = m_applyingHistory;
+    m_applyingHistory = true;
+    m_pianoRoll->setNotes(active.notes);
+    m_applyingHistory = prevApplying;
     m_pianoRoll->setActiveTrackAppearance(QColor(QString::fromStdString(active.color)), active.opacity);
     updateGhostTracks();
 }
@@ -1265,18 +1293,8 @@ void MainWindow::onNewProject() {
     m_project = core::Project{};
     m_project.tempo = m_settings.defaultTempo;
     m_project.globalFlags = m_settings.defaultFlags.toStdString();
-    m_bpmSpin->setValue(m_project.tempo);
-    m_mode2Check->setChecked(m_project.mode2);
-    m_pianoRoll->setTempo(m_project.tempo);
-    m_pianoRoll->setMode2(m_project.mode2);
-    m_globalFlagsEdit->setText(m_settings.defaultFlags);
-    m_undoStack.clear();
-    m_redoStack.clear();
-    m_lastCommittedNotes.clear();
-    ensureDefaultTrack();
-    refreshLayersList();
-    m_pianoRoll->setNotes({});
-    updateGhostTracks();
+    applyProjectToUi();
+    resetHistory();
     setDirty(false);
     statusBar()->showMessage("New project created.");
 }
@@ -1301,31 +1319,17 @@ void MainWindow::openUstPath(const QString& path) {
     onStop();
     m_currentUstPath = path;
     m_project = core::loadUstFile(path.toStdString());
-    m_bpmSpin->blockSignals(true);
-    m_bpmSpin->setValue(m_project.tempo);
-    m_bpmSpin->blockSignals(false);
-    m_mode2Check->blockSignals(true);
-    m_mode2Check->setChecked(m_project.mode2);
-    m_mode2Check->blockSignals(false);
-    m_globalFlagsEdit->blockSignals(true);
-    m_globalFlagsEdit->setText(QString::fromStdString(m_project.globalFlags));
-    m_globalFlagsEdit->blockSignals(false);
-
-    m_pianoRoll->setTempo(m_project.tempo);
-    m_pianoRoll->setMode2(m_project.mode2);
-    m_undoStack.clear();
-    m_redoStack.clear();
-    m_lastCommittedNotes = m_project.notes;
-    ensureDefaultTrack();
-    refreshLayersList();
-    m_pianoRoll->setNotes(m_project.notes);
-    updateGhostTracks();
+    applyProjectToUi();
+    resetHistory();
 
     m_settings.addRecentProject(path);
     m_settings.save();
     refreshRecentMenu();
     setDirty(false);
-    statusBar()->showMessage(QString("Loaded %1 (%2 notes)").arg(path).arg(m_project.notes.size()));
+    size_t totalNotes = 0;
+    for (const auto& t : m_project.tracks) totalNotes += t.notes.size();
+    statusBar()->showMessage(QString("Loaded %1 (%2 notes, %3 layers)")
+                                 .arg(path).arg(totalNotes).arg(m_project.tracks.size()));
 }
 
 void MainWindow::onSaveUst() {
@@ -1468,29 +1472,33 @@ void MainWindow::onOpenSettings() {
                                  .arg(QString::fromStdString(m_synth.wavtoolName())));
 }
 
-void MainWindow::onUndo() {
-    if (m_undoStack.empty()) return;
-    m_applyingHistory = true;
-    m_redoStack.push_back(m_pianoRoll->notes());
-    auto prev = std::move(m_undoStack.back());
-    m_undoStack.pop_back();
-    m_lastCommittedNotes = prev;
-    m_pianoRoll->setNotes(std::move(prev));
-    m_applyingHistory = false;
+void MainWindow::restoreHistoryState(core::Project state) {
+    m_project = std::move(state);
+    applyProjectToUi();
+    // The piano roll may normalize notes (auto Mode2 links); commit what it actually shows.
+    syncActiveTrackFromRoll();
+    m_lastCommitted = m_project;
+    syncInspectorFromNote(m_pianoRoll->selectedNoteId());
     setDirty(true);
+}
+
+void MainWindow::onUndo() {
+    pushUndoSnapshot(); // capture any pending uncommitted edit first
+    if (m_undoStack.empty()) return;
+    m_redoStack.push_back(m_project);
+    core::Project prev = std::move(m_undoStack.back());
+    m_undoStack.pop_back();
+    restoreHistoryState(std::move(prev));
     statusBar()->showMessage("Undo.");
 }
 
 void MainWindow::onRedo() {
+    pushUndoSnapshot();
     if (m_redoStack.empty()) return;
-    m_applyingHistory = true;
-    m_undoStack.push_back(m_pianoRoll->notes());
-    auto next = std::move(m_redoStack.back());
+    m_undoStack.push_back(m_project);
+    core::Project next = std::move(m_redoStack.back());
     m_redoStack.pop_back();
-    m_lastCommittedNotes = next;
-    m_pianoRoll->setNotes(std::move(next));
-    m_applyingHistory = false;
-    setDirty(true);
+    restoreHistoryState(std::move(next));
     statusBar()->showMessage("Redo.");
 }
 

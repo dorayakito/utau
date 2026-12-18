@@ -24,6 +24,23 @@
 
 namespace {
 
+/// Single-layer waveform analysis helper: renders the project and downmixes the
+/// (always stereo) project mix back to mono for sample-accurate assertions.
+utau::audio::RenderResult renderMono(const utau::audio::SynthEngine& synth,
+                                     const utau::core::Project& proj,
+                                     utau::audio::VoicebankCache& cache, int startTick = 0) {
+    utau::audio::RenderResult stereo = synth.renderProject(proj, cache, startTick);
+    if (stereo.channels != 2) return stereo;
+    utau::audio::RenderResult mono;
+    mono.sampleRate = stereo.sampleRate;
+    mono.channels = 1;
+    mono.samples.resize(stereo.samples.size() / 2);
+    for (size_t i = 0; i < mono.samples.size(); ++i) {
+        mono.samples[i] = 0.5f * (stereo.samples[i * 2] + stereo.samples[i * 2 + 1]);
+    }
+    return mono;
+}
+
 float rmsWindow(const std::vector<float>& samples, size_t startIdx, size_t count) {
     if (startIdx >= samples.size() || count == 0) return 0.0f;
     const size_t endIdx = std::min(samples.size(), startIdx + count);
@@ -98,7 +115,7 @@ utau::core::Project makeSequenceProject(double tempo, int lengthTicks,
         n.lengthTicks = lengthTicks;
         n.noteNum = midi;
         n.lyric = lyric;
-        proj.notes.push_back(n);
+        proj.activeTrack().notes.push_back(n);
         tick += lengthTicks;
     }
     return proj;
@@ -162,23 +179,23 @@ private slots:
         QCOMPARE(proj.name, std::string("TestSong"));
         QCOMPARE(proj.globalFlags, std::string("Y0H0"));
         QCOMPARE(proj.mode2, true);
-        QCOMPARE(proj.notes.size(), size_t(1));
-        QCOMPARE(proj.notes[0].startTick, 480);
-        QCOMPARE(proj.notes[0].lengthTicks, 240);
-        QCOMPARE(proj.notes[0].lyric, std::string("ka"));
-        QCOMPARE(proj.notes[0].noteNum, 64);
-        QCOMPARE(proj.notes[0].intensity, 120);
-        QCOMPARE(proj.notes[0].flags, std::string("g-2"));
+        QCOMPARE(proj.activeTrack().notes.size(), size_t(1));
+        QCOMPARE(proj.activeTrack().notes[0].startTick, 480);
+        QCOMPARE(proj.activeTrack().notes[0].lengthTicks, 240);
+        QCOMPARE(proj.activeTrack().notes[0].lyric, std::string("ka"));
+        QCOMPARE(proj.activeTrack().notes[0].noteNum, 64);
+        QCOMPARE(proj.activeTrack().notes[0].intensity, 120);
+        QCOMPARE(proj.activeTrack().notes[0].flags, std::string("g-2"));
 
         const std::string serialized = utau::core::serializeUst(proj);
         const auto roundTrip = utau::core::parseUst(serialized);
         QCOMPARE(roundTrip.tempo, proj.tempo);
         QCOMPARE(roundTrip.name, proj.name);
-        QCOMPARE(roundTrip.notes.size(), size_t(1));
-        QCOMPARE(roundTrip.notes[0].startTick, 480);
-        QCOMPARE(roundTrip.notes[0].lengthTicks, 240);
-        QCOMPARE(roundTrip.notes[0].lyric, std::string("ka"));
-        QCOMPARE(roundTrip.notes[0].noteNum, 64);
+        QCOMPARE(roundTrip.activeTrack().notes.size(), size_t(1));
+        QCOMPARE(roundTrip.activeTrack().notes[0].startTick, 480);
+        QCOMPARE(roundTrip.activeTrack().notes[0].lengthTicks, 240);
+        QCOMPARE(roundTrip.activeTrack().notes[0].lyric, std::string("ka"));
+        QCOMPARE(roundTrip.activeTrack().notes[0].noteNum, 64);
     }
 
     void testWavRoundTrip() {
@@ -211,11 +228,11 @@ private slots:
         n1.lengthTicks = 240;
         n1.noteNum = 60;
         n1.lyric = "a";
-        proj.notes.push_back(n1);
+        proj.activeTrack().notes.push_back(n1);
 
         utau::audio::VoicebankCache cache;
         utau::audio::SynthEngine synth;
-        const auto res = synth.renderProject(proj, cache);
+        const auto res = renderMono(synth, proj, cache);
         QCOMPARE(res.sampleRate, 44100);
         QVERIFY(res.samples.size() > 10000);
 
@@ -316,8 +333,8 @@ private slots:
             "[#TRACKEND]\r\n";
 
         const auto proj = utau::core::parseUst(ust);
-        QCOMPARE(proj.notes.size(), size_t(1));
-        const auto& n = proj.notes[0];
+        QCOMPARE(proj.activeTrack().notes.size(), size_t(1));
+        const auto& n = proj.activeTrack().notes[0];
         QCOMPARE(n.stpMs, 12.5);
         QCOMPARE(n.pbsTimeMs, -30.0);
         QCOMPARE(n.pbsPitchSemis, -10.0);
@@ -333,9 +350,9 @@ private slots:
 
         // Round-trip
         const auto reparsed = utau::core::parseUst(utau::core::serializeUst(proj));
-        QCOMPARE(reparsed.notes.size(), size_t(1));
-        QCOMPARE(reparsed.notes[0].pitchPoints.size(), size_t(2));
-        QCOMPARE(reparsed.notes[0].stpMs, 12.5);
+        QCOMPARE(reparsed.activeTrack().notes.size(), size_t(1));
+        QCOMPARE(reparsed.activeTrack().notes[0].pitchPoints.size(), size_t(2));
+        QCOMPARE(reparsed.activeTrack().notes[0].stpMs, 12.5);
 
         // Envelope evaluation
         QVERIFY(utau::core::evaluateEnvelopeAtTime(n.envelope, 0.010, 0.5) > 0.9);
@@ -431,10 +448,10 @@ private slots:
         QCOMPARE(vb.entries.size(), size_t(10));
 
         const auto proj = utau::core::loadUstFile(ustPath);
-        QCOMPARE(proj.notes.size(), size_t(5));
+        QCOMPARE(proj.activeTrack().notes.size(), size_t(5));
 
         utau::audio::SynthEngine synth;
-        const auto rendered = synth.renderProject(proj, cache);
+        const auto rendered = renderMono(synth, proj, cache);
         QCOMPARE(rendered.sampleRate, 44100);
         QVERIFY(rendered.samples.size() > 44100 * 2);
 
@@ -464,9 +481,9 @@ private slots:
             vn.lengthTicks = 480;
             vn.noteNum = 60;
             vn.lyric = "a \xE3\x81\x82"; // "a あ"
-            vproj.notes.push_back(vn);
+            vproj.activeTrack().notes.push_back(vn);
 
-            const auto vres = synth.renderProject(vproj, vcache);
+            const auto vres = renderMono(synth, vproj, vcache);
             QVERIFY(vres.samples.size() > 20000);
             float vpeak = 0.0f;
             for (float s : vres.samples) {
@@ -476,13 +493,13 @@ private slots:
             QVERIFY(vpeak > 0.01f);
 
             // Verify render cache returns identical samples on second render
-            const auto vresCached = synth.renderProject(vproj, vcache);
+            const auto vresCached = renderMono(synth, vproj, vcache);
             QCOMPARE(vresCached.samples, vres.samples);
 
             // Verify Harvest F0 mode also renders cleanly
             synth.setF0Method(1);
             synth.clearCache();
-            const auto vresHarvest = synth.renderProject(vproj, vcache);
+            const auto vresHarvest = renderMono(synth, vproj, vcache);
             QCOMPARE(vresHarvest.samples.size(), vres.samples.size());
         }
 
@@ -749,7 +766,7 @@ private slots:
         // Case A: demo_song.ust (ka -> ki -> ku -> ke -> ko)
         {
             const auto proj = utau::core::loadUstFile(ustPath);
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
             QCOMPARE(res.sampleRate, 44100);
 
             const size_t endIdx = activeEndSample(res.samples);
@@ -781,7 +798,7 @@ private slots:
             const auto proj = makeSequenceProject(120.0, 480, {
                 {"a", 60}, {"i", 67}, {"u", 60}, {"e", 67}, {"o", 60}
             });
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
             QVERIFY(activeEndSample(res.samples) >= msToSamples(2450.0));
 
             for (int k = 1; k <= 4; ++k) {
@@ -804,10 +821,10 @@ private slots:
         // Case C: overlap > preutterance truncation check (pre=10ms, ovl=45ms)
         {
             auto proj = makeSequenceProject(120.0, 480, {{"a", 60}, {"i", 60}});
-            proj.notes[1].preUtteranceOverrideMs = 10.0;
-            proj.notes[1].voiceOverlapOverrideMs = 45.0;
+            proj.activeTrack().notes[1].preUtteranceOverrideMs = 10.0;
+            proj.activeTrack().notes[1].voiceOverlapOverrideMs = 45.0;
 
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
             QVERIFY(activeEndSample(res.samples) >= msToSamples(980.0));
             // Note 1 must sustain past 500ms through the full 45ms crossfade (535ms)
             QVERIFY(rmsWindow(res.samples, msToSamples(500.0), msToSamples(35.0)) > 0.02f);
@@ -831,7 +848,7 @@ private slots:
             const std::string testePath = "/home/saturno/utau-rt/teste.ust";
             QVERIFY(QFileInfo::exists(QString::fromStdString(testePath)));
             const auto proj = utau::core::loadUstFile(testePath);
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
 
             QVERIFY(activeEndSample(res.samples) >= msToSamples(2450.0));
             struct Win { double xStartMs; double xEndMs; };
@@ -860,7 +877,7 @@ private slots:
             const std::string projPath = "/home/saturno/utau-rt/project.ust";
             QVERIFY(QFileInfo::exists(QString::fromStdString(projPath)));
             const auto proj = utau::core::loadUstFile(projPath);
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
 
             QVERIFY(activeEndSample(res.samples) >= msToSamples(2950.0));
             for (const auto& [sMs, eMs] : std::vector<std::pair<double, double>>{
@@ -876,7 +893,7 @@ private slots:
             const auto proj = makeSequenceProject(120.0, 240, {
                 {"- あ", 60}, {"a い", 62}, {"i あ", 64}, {"a う", 65}
             });
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
             QVERIFY(activeEndSample(res.samples) >= msToSamples(950.0));
 
             for (int k = 0; k < 4; ++k) {
@@ -898,7 +915,7 @@ private slots:
                  {{"a", 60}, {"pa", 62}, {"pe", 64}, {"pi", 65}},
                  {{"a", 60}, {"ra", 62}, {"re", 64}, {"ri", 65}}}) {
             const auto proj = makeSequenceProject(120.0, 480, seq);
-            const auto res = synth.renderProject(proj, cache);
+            const auto res = renderMono(synth, proj, cache);
             QVERIFY(activeEndSample(res.samples) >= msToSamples(1950.0));
             for (int k = 0; k < 4; ++k) {
                 const float noteRms = rmsWindow(res.samples, msToSamples(k * 500.0 + 50.0), msToSamples(300.0));
@@ -1132,6 +1149,100 @@ private slots:
             proj, cache, 0, cancel,
             [&](std::vector<float>&&) { ++cancelledChunks; }));
         QCOMPARE(cancelledChunks, 0);
+    }
+
+    void testMultitrackUstRoundTrip() {
+        using namespace utau::core;
+        auto makeNote = [](int id, int start, int len, int num, const char* lyric) {
+            Note n;
+            n.id = id;
+            n.startTick = start;
+            n.lengthTicks = len;
+            n.noteNum = num;
+            n.lyric = lyric;
+            return n;
+        };
+
+        Project proj;
+        proj.name = "Layers";
+        proj.tempo = 140.0;
+        proj.tracks.clear();
+
+        Track lead;
+        lead.id = 1;
+        lead.name = "Lead";
+        lead.notes = {makeNote(1, 0, 480, 60, "a"), makeNote(2, 960, 240, 62, "ka")};
+        lead.pan = -0.25;
+        lead.solo = true;
+
+        Track empty;
+        empty.id = 2;
+        empty.name = "Empty Layer";
+        empty.muted = true;
+
+        Track harmony;
+        harmony.id = 3;
+        harmony.name = "Harmony";
+        harmony.globalFlags = "g-3";
+        harmony.notes = {makeNote(3, 480, 480, 67, "e")};
+        harmony.volume = 0.75;
+        harmony.color = "#E05A9F";
+        harmony.opacity = 0.55;
+        harmony.visible = false;
+
+        proj.tracks = {lead, empty, harmony};
+        proj.activeTrackIndex = 2;
+
+        const std::string text = serializeUst(proj);
+        QVERIFY(text.find("Tracks=3") != std::string::npos);
+        // Track 0 stays classic UTAU: its notes precede the first [#TRACKEND]
+        QVERIFY(text.find("[#TRACKEND]") < text.find("[#UTAURT_TRACK]"));
+
+        const Project back = parseUst(text);
+        QCOMPARE(back.tracks.size(), size_t(3));
+        QCOMPARE(back.activeTrackIndex, 2);
+        QCOMPARE(back.tempo, 140.0);
+
+        const Track& l = back.tracks[0];
+        QCOMPARE(l.name, std::string("Lead"));
+        QCOMPARE(l.notes.size(), size_t(2));
+        QCOMPARE(l.notes[1].startTick, 960);
+        QCOMPARE(l.notes[1].lyric, std::string("ka"));
+        QCOMPARE(l.pan, -0.25);
+        QVERIFY(l.solo);
+
+        const Track& e = back.tracks[1];
+        QCOMPARE(e.name, std::string("Empty Layer"));
+        QVERIFY(e.notes.empty());
+        QVERIFY(e.muted);
+
+        const Track& h = back.tracks[2];
+        QCOMPARE(h.name, std::string("Harmony"));
+        QCOMPARE(h.globalFlags, std::string("g-3"));
+        QCOMPARE(h.notes.size(), size_t(1));
+        QCOMPARE(h.notes[0].startTick, 480); // tick cursor restarts per layer
+        QCOMPARE(h.notes[0].noteNum, 67);
+        QCOMPARE(h.volume, 0.75);
+        QCOMPARE(h.color, std::string("#E05A9F"));
+        QCOMPARE(h.opacity, 0.55);
+        QVERIFY(!h.visible);
+
+        // Note ids stay unique across layers
+        QVERIFY(l.notes[0].id != h.notes[0].id && l.notes[1].id != h.notes[0].id);
+
+        // A default single-layer project serializes as plain classic UST
+        Project single;
+        single.activeTrack().notes = {makeNote(1, 0, 480, 60, "a")};
+        const std::string classic = serializeUst(single);
+        QVERIFY(classic.find("Tracks=1") != std::string::npos);
+        QVERIFY(classic.find("UTAURT") == std::string::npos);
+        const Project singleBack = parseUst(classic);
+        QCOMPARE(singleBack.tracks.size(), size_t(1));
+        QCOMPARE(singleBack.activeTrack().notes.size(), size_t(1));
+
+        // An empty project still has exactly one layer
+        const Project none = parseUst("");
+        QCOMPARE(none.tracks.size(), size_t(1));
     }
 };
 

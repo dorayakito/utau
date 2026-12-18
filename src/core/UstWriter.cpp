@@ -94,27 +94,15 @@ void writeUstNoteBody(std::ostream& os, const Note& note, bool includeEmptyOverr
     }
 }
 
-std::string serializeUst(const Project& project) {
-    std::ostringstream os;
-    os << "[#SETTING]\n";
-    os << "Tempo=" << std::fixed << std::setprecision(2) << project.tempo << "\n";
-    os << "Tracks=1\n";
-    os << "ProjectName=" << project.name << "\n";
-    if (!project.voiceDir.empty()) {
-        os << "VoiceDir=" << project.voiceDir << "\n";
-    }
-    if (!project.globalFlags.empty()) {
-        os << "Flags=" << project.globalFlags << "\n";
-    }
-    os << "Mode2=" << (project.mode2 ? "True" : "False") << "\n";
+namespace {
 
-    std::vector<Note> sorted = project.notes;
+void writeTrackNotes(std::ostream& os, const std::vector<Note>& notes, int& secIdx) {
+    std::vector<Note> sorted = notes;
     std::sort(sorted.begin(), sorted.end(), [](const Note& a, const Note& b) {
         return a.startTick < b.startTick;
     });
 
     int cursorTick = 0;
-    int secIdx = 0;
     auto writeSectionHeader = [&os, &secIdx]() {
         os << "[#" << std::setw(4) << std::setfill('0') << secIdx++ << "]\n";
     };
@@ -131,8 +119,65 @@ std::string serializeUst(const Project& project) {
 
         cursorTick = std::max(cursorTick, note.startTick + note.lengthTicks);
     }
-
     os << "[#TRACKEND]\n";
+}
+
+void writeTrackMeta(std::ostream& os, const Track& track, size_t index) {
+    os << "[#UTAURT_TRACK]\n";
+    os << "Index=" << index << "\n";
+    os << "Name=" << track.name << "\n";
+    if (!track.globalFlags.empty()) os << "Flags=" << track.globalFlags << "\n";
+    os << "Volume=" << track.volume << "\n";
+    os << "Pan=" << track.pan << "\n";
+    os << "Color=" << track.color << "\n";
+    os << "Opacity=" << track.opacity << "\n";
+    os << "Muted=" << (track.muted ? "True" : "False") << "\n";
+    os << "Solo=" << (track.solo ? "True" : "False") << "\n";
+    os << "Visible=" << (track.visible ? "True" : "False") << "\n";
+}
+
+bool hasDefaultTrackMeta(const Track& t) {
+    const Track def{};
+    return t.name == def.name && t.globalFlags.empty() && t.volume == def.volume &&
+           t.pan == def.pan && t.color == def.color && t.opacity == def.opacity &&
+           t.muted == def.muted && t.solo == def.solo && t.visible == def.visible;
+}
+
+} // namespace
+
+// Layout: track 0 is written as a classic UTAU track (readable by UTAU itself).
+// Extra layers and per-layer metadata follow the first [#TRACKEND] as
+// [#UTAURT_TRACK] sections, each optionally followed by that layer's notes.
+std::string serializeUst(const Project& project) {
+    static const std::vector<Track> kFallback{Track{}};
+    const std::vector<Track>& tracks = project.tracks.empty() ? kFallback : project.tracks;
+    const bool writeMeta = tracks.size() > 1 || !hasDefaultTrackMeta(tracks.front());
+
+    std::ostringstream os;
+    os << "[#SETTING]\n";
+    os << "Tempo=" << std::fixed << std::setprecision(2) << project.tempo << "\n";
+    os << "Tracks=" << tracks.size() << "\n";
+    os << "ProjectName=" << project.name << "\n";
+    if (!project.voiceDir.empty()) {
+        os << "VoiceDir=" << project.voiceDir << "\n";
+    }
+    if (!project.globalFlags.empty()) {
+        os << "Flags=" << project.globalFlags << "\n";
+    }
+    os << "Mode2=" << (project.mode2 ? "True" : "False") << "\n";
+    if (tracks.size() > 1 && project.activeTrackIndex > 0) {
+        os << "UtauRtActiveTrack=" << project.activeTrackIndex << "\n";
+    }
+
+    int secIdx = 0;
+    writeTrackNotes(os, tracks.front().notes, secIdx);
+    if (writeMeta) writeTrackMeta(os, tracks.front(), 0);
+
+    for (size_t i = 1; i < tracks.size(); ++i) {
+        writeTrackMeta(os, tracks[i], i);
+        secIdx = 0;
+        writeTrackNotes(os, tracks[i].notes, secIdx);
+    }
     return os.str();
 }
 
