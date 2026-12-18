@@ -89,6 +89,19 @@ constexpr size_t msToSamples(double ms, int sr = 44100) {
     return static_cast<size_t>(ms * static_cast<double>(sr) / 1000.0 + 0.5);
 }
 
+// Harmonic-rich "voice" (1/h harmonics up to 5 kHz): PSOLA preserves the spectral envelope,
+// so it needs harmonics at the target pitch; a pure sine cannot be pitch-shifted that way.
+std::vector<float> makeVoice(double f0, double durationSec, float amp, int sr) {
+    std::vector<float> out(static_cast<size_t>(durationSec * sr), 0.0f);
+    for (int h = 1; h * f0 < 5000.0; ++h)
+        for (size_t i = 0; i < out.size(); ++i)
+            out[i] += static_cast<float>(std::sin(2.0 * M_PI * h * f0 * i / sr) / h);
+    float pk = 0.0f;
+    for (float v : out) pk = std::max(pk, std::abs(v));
+    for (float& v : out) v *= amp / pk;
+    return out;
+}
+
 std::vector<float> makeSine(double freqHz, double durationSec, float amp = 0.5f,
                             double phaseRad = 0.0, int sr = 44100) {
     const size_t n = static_cast<size_t>(durationSec * sr + 0.5);
@@ -246,10 +259,7 @@ private slots:
         // Now test PSOLA with a synthetic 220 Hz voice sample
         utau::core::WavData wav;
         wav.sampleRate = 44100;
-        wav.samples.resize(22050);
-        for (size_t i = 0; i < wav.samples.size(); ++i) {
-            wav.samples[i] = 0.4f * std::sin(2.0f * 3.1415926f * 220.0f * static_cast<float>(i) / 44100.0f);
-        }
+        wav.samples = makeVoice(220.0, 0.5, 0.4f, 44100);
         utau::core::OtoEntry oto;
         oto.wavFile = "a.wav";
         oto.alias = "a";
@@ -934,6 +944,82 @@ private slots:
         }
     }
 
+    void testPsolaShiftsPitchButKeepsFormants() {
+        // Voice-like source: 150 Hz glottal pulses through a single 900 Hz formant resonator.
+        const int sr = 44100;
+        auto src = std::make_shared<utau::core::WavData>();
+        src->sampleRate = sr;
+        src->samples.assign(static_cast<size_t>(0.6 * sr), 0.0f);
+        {
+            const double fc = 900.0, bw = 120.0;
+            const double r = std::exp(-M_PI * bw / sr), th = 2.0 * M_PI * fc / sr;
+            const double a1 = 2.0 * r * std::cos(th), a2 = -r * r;
+            double y1 = 0.0, y2 = 0.0;
+            const int period = sr / 150;
+            for (size_t i = 0; i < src->samples.size(); ++i) {
+                const double e = (i % period == 0) ? 1.0 : 0.0;
+                const double y = e + a1 * y1 + a2 * y2;
+                y2 = y1; y1 = y;
+                src->samples[i] = static_cast<float>(y);
+            }
+            float pk = 0.0f;
+            for (float v : src->samples) pk = std::max(pk, std::abs(v));
+            for (float& v : src->samples) v *= 0.5f / pk;
+        }
+        auto frq = std::make_shared<utau::core::FrqData>(utau::core::generateFrq(*src));
+
+        utau::core::OtoEntry oto;
+        oto.wavFile = "a.wav"; oto.alias = "a";
+        oto.offsetMs = 20.0; oto.consonantMs = 40.0; oto.cutoffMs = -500.0;
+
+        // Amplitude of a frequency in [from, to) samples (Goertzel).
+        auto amplitudeAt = [&](const std::vector<float>& x, double hz, size_t from, size_t to) {
+            const double w = 2.0 * M_PI * hz / sr, c = 2.0 * std::cos(w);
+            double s1 = 0.0, s2 = 0.0;
+            for (size_t i = from; i < to; ++i) {
+                const double hann = 0.5 - 0.5 * std::cos(2.0 * M_PI * (i - from) / (to - from));
+                const double s0 = x[i] * hann + c * s1 - s2; s2 = s1; s1 = s0;
+            }
+            return std::sqrt(std::max(0.0, s1 * s1 + s2 * s2 - c * s1 * s2));
+        };
+
+        utau::audio::BuiltinResampler psola;
+        // MIDI 62 (~294 Hz, +1 oct) and MIDI 38 (~73 Hz, -1 oct) from ~150 Hz.
+        for (int note : {62, 38}) {
+            utau::audio::ResampleRequest req;
+            req.wav = src; req.frq = frq; req.oto = oto;
+            req.targetNoteNum = note; req.durationMs = 450.0; req.outSampleRate = sr;
+            const auto out = psola.resample(req);
+            QCOMPARE(out.size(), size_t(std::llround(0.45 * sr)));
+            const size_t a = static_cast<size_t>(0.10 * sr), b = static_cast<size_t>(0.40 * sr);
+            const double f0 = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+
+            // Pitch: autocorrelation period of the output must match the target note.
+            double bestR = -1.0; int bestLag = 0;
+            std::vector<double> rs(sr / 50 + 1, 0.0);
+            for (int lag = sr / 600; lag <= sr / 50; ++lag) {
+                double num = 0.0, e0 = 0.0, e1 = 0.0;
+                for (size_t i = a; i + lag < b; ++i) { num += out[i] * out[i + lag]; e0 += out[i] * out[i]; e1 += out[i + lag] * out[i + lag]; }
+                rs[lag] = num / std::sqrt(std::max(1e-12, e0 * e1));
+                if (rs[lag] > bestR) { bestR = rs[lag]; bestLag = lag; }
+            }
+            for (int lag = sr / 600; lag <= sr / 50; ++lag)   // first lag near the maximum avoids sub-octave picks
+                if (rs[lag] > 0.9 * bestR && lag > 1 && rs[lag] >= rs[lag - 1] && rs[lag] >= rs[lag + 1]) { bestLag = lag; break; }
+            const double measured = double(sr) / bestLag;
+            QVERIFY2(std::abs(measured / f0 - 1.0) < 0.03,
+                     qPrintable(QString("note %1: expected %2 Hz, measured %3 Hz").arg(note).arg(f0).arg(measured)));
+
+            // Formant: the strongest harmonic must stay near 900 Hz (not move to 1800 or 450 Hz).
+            double bestHz = 0.0, bestAmp = -1.0;
+            for (int h = 1; h * f0 < 3000.0; ++h) {
+                const double amp = amplitudeAt(out, h * f0, a, b);
+                if (amp > bestAmp) { bestAmp = amp; bestHz = h * f0; }
+            }
+            QVERIFY2(std::abs(bestHz - 900.0) < 260.0,
+                     qPrintable(QString("note %1: formant peak moved to %2 Hz").arg(note).arg(bestHz)));
+        }
+    }
+
     void testResamplerStpAndFallbackPsola() {
         // 1. TainahResampler with stpMs = 0, 100, 200 on VIICTOR "a う"
         const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
@@ -974,7 +1060,7 @@ private slots:
         // 2. BuiltinResampler (TD-PSOLA) pitching +12 and -12 semitones
         auto synthWav = std::make_shared<utau::core::WavData>();
         synthWav->sampleRate = 44100;
-        synthWav->samples = makeSine(220.0, 0.500, 0.4f, 0.0, 44100);
+        synthWav->samples = makeVoice(220.0, 0.500, 0.4f, 44100);
         auto synthFrq = std::make_shared<utau::core::FrqData>(utau::core::generateFrq(*synthWav));
 
         utau::core::OtoEntry synthOto;

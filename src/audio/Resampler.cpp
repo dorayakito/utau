@@ -59,14 +59,6 @@ float nextNoise(uint32_t& state) {
     return (static_cast<float>(state >> 8) / 8388608.0f) - 1.0f;
 }
 
-double lookupFrqAtSample(const core::FrqData* frq, size_t sampleIdx) {
-    if (!frq || frq->f0.empty()) return 220.0;
-    const size_t frame = std::min(frq->f0.size() - 1, sampleIdx / static_cast<size_t>(std::max(1, frq->samplesPerFrq)));
-    const double f = frq->f0[frame];
-    if (f > 50.0) return f;
-    return (frq->averageF0 > 50.0) ? frq->averageF0 : 220.0;
-}
-
 double samplePitchCurveCents(const std::vector<int>& curve, double timeMs) {
     if (curve.empty() || timeMs < 0.0) return 0.0;
     const double idxD = timeMs / 5.0;
@@ -198,124 +190,159 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
 }
 
 std::vector<float> BuiltinResampler::resample(const ResampleRequest& req) const {
-    if (!req.wav || req.wav->samples.empty() || req.wav->sampleRate <= 0 || req.outSampleRate <= 0) return {};
+    if (!req.wav || req.wav->samples.size() < 64 || req.wav->sampleRate <= 0 || req.outSampleRate <= 0) return {};
 
+    // Pitch-synchronous TD-PSOLA. Grains are cut around glottal pitch marks of the source
+    // (two source periods long) and re-spaced at the target period, so the pitch changes
+    // while the spectral envelope (formants) stays put. Unvoiced parts are copied with
+    // plain 50%-overlap grains taken at the mapped source position.
     const core::WavData& wav = *req.wav;
+    const std::vector<float>& x = wav.samples;
     const int sr = wav.sampleRate;
-    const size_t totalIn = wav.samples.size();
+    const long long totalIn = static_cast<long long>(x.size());
     const core::ParsedFlags flags = core::parseFlags("", req.flags);
-    const EffectiveOtoParams eff = computeEffectiveOto(req.oto, req.stpMs, totalIn, sr);
+    const EffectiveOtoParams eff = computeEffectiveOto(req.oto, req.stpMs, x.size(), sr);
 
-    const size_t offsetIdx = static_cast<size_t>(std::clamp(
-        eff.effOffsetMs * sr / 1000.0, 0.0, static_cast<double>(totalIn - 1)));
-    const size_t consonantEnd = static_cast<size_t>(std::clamp(
-        (eff.effOffsetMs + eff.effConsonantMs) * sr / 1000.0,
-        static_cast<double>(offsetIdx), static_cast<double>(totalIn)));
+    const double offsetIdx = std::clamp(eff.effOffsetMs * sr / 1000.0, 0.0, double(totalIn - 1));
+    const double consonantEnd = std::clamp((eff.effOffsetMs + eff.effConsonantMs) * sr / 1000.0, offsetIdx, double(totalIn));
+    double cutoffD = double(totalIn);
+    if (eff.effCutoffMs < 0.0) cutoffD = (eff.effOffsetMs - eff.effCutoffMs) * sr / 1000.0;
+    else if (eff.effCutoffMs > 0.0) cutoffD = double(totalIn) - eff.effCutoffMs * sr / 1000.0;
+    const double cutoffIdx = std::clamp(cutoffD, consonantEnd, double(totalIn));
 
-    double cutoffSampleD = static_cast<double>(totalIn);
-    if (eff.effCutoffMs < 0.0) {
-        cutoffSampleD = (eff.effOffsetMs - eff.effCutoffMs) * sr / 1000.0;
-    } else if (eff.effCutoffMs > 0.0) {
-        cutoffSampleD = static_cast<double>(totalIn) - (eff.effCutoffMs * sr / 1000.0);
-    }
-    const size_t cutoffIdx = static_cast<size_t>(std::clamp(
-        cutoffSampleD, static_cast<double>(consonantEnd), static_cast<double>(totalIn)));
+    // --- Source F0 per sample (0 = unvoiced), from the .frq table.
+    const core::FrqData* frq = req.frq.get();
+    auto srcF0At = [&](double pos) -> double {
+        if (!frq || frq->f0.empty()) return 0.0;
+        const double spf = std::max(1, frq->samplesPerFrq);
+        const size_t frame = std::min(frq->f0.size() - 1, static_cast<size_t>(std::max(0.0, pos) / spf));
+        const double f = frq->f0[frame];
+        return (f >= 50.0 && f <= 1200.0) ? f : 0.0;
+    };
 
-    const size_t outSamplesCount = static_cast<size_t>(std::max<long long>(
-        1, std::llround((std::max(10.0, req.durationMs) / 1000.0) * req.outSampleRate)));
-    std::vector<float> out(outSamplesCount, 0.0f);
-
-    const double velScale = std::clamp(100.0 / std::max(20, req.velocity), 0.35, 2.5);
-    const size_t rawConsonantLen = (consonantEnd > offsetIdx) ? (consonantEnd - offsetIdx) : 0;
-    const size_t outConsonantLen = std::min(outSamplesCount,
-        static_cast<size_t>(rawConsonantLen * velScale * (static_cast<double>(req.outSampleRate) / sr)));
-
-    for (size_t i = 0; i < outConsonantLen; ++i) {
-        const double srcPos = offsetIdx + (static_cast<double>(i) / std::max<size_t>(1, outConsonantLen)) * rawConsonantLen;
-        const size_t idx0 = std::min(totalIn - 1, static_cast<size_t>(srcPos));
-        const size_t idx1 = std::min(totalIn - 1, idx0 + 1);
-        const double frac = srcPos - idx0;
-        out[i] = static_cast<float>(wav.samples[idx0] * (1.0 - frac) + wav.samples[idx1] * frac);
-    }
-
-    const size_t vowelStart = consonantEnd;
-    const size_t vowelLen = (cutoffIdx > vowelStart) ? (cutoffIdx - vowelStart) : 0;
-    if (vowelLen > 64 && outConsonantLen < outSamplesCount) {
-        const size_t xfadeLen = (outConsonantLen > 0)
-            ? std::min({outConsonantLen, outSamplesCount - outConsonantLen,
-                        static_cast<size_t>(std::max<long long>(1, std::llround(0.005 * req.outSampleRate)))})
-            : 0;
-        const size_t psolaStartIdx = outConsonantLen - xfadeLen;
-
-        std::vector<float> vowelBuf(outSamplesCount, 0.0f);
-        std::vector<float> winSum(outSamplesCount, 0.0f);
-
-        const double grainScale = std::pow(2.0, flags.gender / 60.0);
-        const double loopStart = std::min(static_cast<double>(vowelLen) * 0.1, 0.015 * sr);
-        const double loopEnd = std::max(
-            loopStart + 1.0,
-            static_cast<double>(vowelLen) - std::min(static_cast<double>(vowelLen) * 0.15, 0.020 * sr));
-        const double loopSpan = std::max(1.0, loopEnd - loopStart);
-
-        double dstPos = static_cast<double>(psolaStartIdx);
-        double srcCursor = 0.0;
-
-        while (dstPos < static_cast<double>(outSamplesCount)) {
-            const size_t centerOut = static_cast<size_t>(dstPos);
-            const double centerIn = static_cast<double>(vowelStart) + srcCursor;
-            const double srcF0 = lookupFrqAtSample(req.frq.get(), static_cast<size_t>(centerIn));
-            const double srcPeriodOut = req.outSampleRate / std::max(50.0, srcF0);
-
-            const double timeMs = (dstPos / req.outSampleRate) * 1000.0;
-            const double centsOffset = samplePitchCurveCents(req.pitchCurveCents, timeMs);
-            const double dstF0 = midiToFreq(req.targetNoteNum + centsOffset / 100.0);
-            const double dstPeriod = req.outSampleRate / std::max(50.0, dstF0);
-
-            const double halfWin = std::max(srcPeriodOut * grainScale, dstPeriod * 1.1);
-            const int winRadius = static_cast<int>(std::floor(halfWin));
-            for (int k = -winRadius; k <= winRadius; ++k) {
-                const int outIdx = static_cast<int>(centerOut) + k;
-                if (outIdx < static_cast<int>(psolaStartIdx) || outIdx >= static_cast<int>(outSamplesCount)) continue;
-
-                const double inIdxD = centerIn + k * (static_cast<double>(sr) / req.outSampleRate);
-                if (inIdxD < static_cast<double>(offsetIdx) || inIdxD >= static_cast<double>(cutoffIdx - 1)) continue;
-
-                const size_t i0 = static_cast<size_t>(inIdxD);
-                const double frac = inIdxD - i0;
-                const double s = wav.samples[i0] * (1.0 - frac) + wav.samples[i0 + 1] * frac;
-                const double w = 0.5 * (1.0 + std::cos(kPi * k / std::max(1.0, halfWin)));
-                vowelBuf[static_cast<size_t>(outIdx)] += static_cast<float>(s * w);
-                winSum[static_cast<size_t>(outIdx)] += static_cast<float>(w);
-            }
-
-            dstPos += dstPeriod;
-            const double stepIn = dstPeriod * (static_cast<double>(sr) / req.outSampleRate) * 0.65;
-            srcCursor += stepIn;
-            if (srcCursor >= loopEnd) {
-                srcCursor = loopStart + std::fmod(srcCursor - loopStart, loopSpan);
-            }
-        }
-
-        for (size_t i = psolaStartIdx; i < outSamplesCount; ++i) {
-            const float v = (winSum[i] > 1e-4f) ? (vowelBuf[i] / winSum[i]) : 0.0f;
-            if (i < outConsonantLen && xfadeLen > 0) {
-                const double t = static_cast<double>(i - psolaStartIdx + 0.5) / static_cast<double>(xfadeLen);
-                const double alpha = 0.5 * (1.0 - std::cos(kPi * t));
-                out[i] = static_cast<float>((1.0 - alpha) * out[i] + alpha * v);
+    // --- Pitch marks over the usable region: aligned to the positive peak of each period.
+    const long long regionStart = static_cast<long long>(offsetIdx);
+    const long long regionEnd = static_cast<long long>(cutoffIdx);
+    std::vector<long long> marks;      // voiced marks only
+    {
+        long long pos = regionStart;
+        while (pos < regionEnd) {
+            const double f0 = srcF0At(static_cast<double>(pos));
+            if (f0 <= 0.0) { pos += std::max(1, sr / 400); continue; }
+            const double period = sr / f0;
+            long long lo, hi;
+            if (marks.empty() || pos - marks.back() > 2 * period) {
+                lo = pos; hi = pos + static_cast<long long>(period);
             } else {
-                out[i] = v;
+                const long long pred = marks.back() + static_cast<long long>(std::llround(period));
+                lo = pred - static_cast<long long>(period * 0.25);
+                hi = pred + static_cast<long long>(period * 0.25);
             }
+            lo = std::max(lo, regionStart); hi = std::min(hi, regionEnd - 1);
+            if (hi <= lo) break;
+            long long best = lo;
+            for (long long i = lo; i <= hi; ++i) if (x[static_cast<size_t>(i)] > x[static_cast<size_t>(best)]) best = i;
+            if (!marks.empty() && best <= marks.back()) best = marks.back() + static_cast<long long>(period);
+            marks.push_back(best);
+            pos = best + static_cast<long long>(period * 0.75);
         }
+    }
+
+    // --- Output time -> source position map (computed at the source rate).
+    const double durSec = std::max(10.0, req.durationMs) / 1000.0;
+    const long long outLenSrc = std::max<long long>(1, std::llround(durSec * sr));
+    const double velScale = std::pow(2.0, (100.0 - std::clamp(req.velocity, 0, 200)) / 100.0);
+    const double consLenOut = std::min(double(outLenSrc), (consonantEnd - offsetIdx) * velScale);
+    const double vowelAvail = cutoffIdx - consonantEnd;
+    const double vowelNeeded = std::max(1.0, double(outLenSrc) - consLenOut);
+    const double vowelRate = (vowelAvail > 0.0) ? std::min(1.0, vowelAvail / vowelNeeded) : 0.0; // stretch only when needed
+    auto srcPosAt = [&](double t) -> double {
+        if (t < consLenOut) return offsetIdx + t / velScale;
+        return std::min(cutoffIdx - 1.0, consonantEnd + (t - consLenOut) * vowelRate);
+    };
+
+    // Formant shift (g flag): positive g reads grains slower -> lower formants.
+    const double formantRead = std::pow(2.0, -std::clamp(flags.gender, -100.0, 100.0) / 200.0);
+    const double samplesPerMsOut = sr / 1000.0;
+    const double hop = std::max(16.0, 0.005 * sr);
+
+    std::vector<double> y(static_cast<size_t>(outLenSrc), 0.0);
+    std::vector<double> wsum(static_cast<size_t>(outLenSrc), 0.0);
+    auto addGrain = [&](double center, double srcCenter, double halfIn, double gain, bool normalize) {
+        // halfIn: half window length in source samples; the grain occupies halfIn/formantRead output samples.
+        const double halfOut = halfIn / formantRead;
+        const long long k0 = static_cast<long long>(std::floor(center - halfOut));
+        const long long k1 = static_cast<long long>(std::ceil(center + halfOut));
+        for (long long n = std::max(0LL, k0); n <= std::min(outLenSrc - 1, k1); ++n) {
+            const double d = (double(n) - center) / halfOut;
+            if (d <= -1.0 || d >= 1.0) continue;
+            const double w = 0.5 * (1.0 + std::cos(kPi * d));
+            const double si = srcCenter + (double(n) - center) * formantRead;
+            if (si < 0.0 || si >= double(totalIn - 1)) continue;
+            const size_t i0 = static_cast<size_t>(si);
+            const double fr = si - double(i0);
+            const double s = x[i0] * (1.0 - fr) + x[i0 + 1] * fr;
+            y[static_cast<size_t>(n)] += s * w * gain;
+            if (normalize) wsum[static_cast<size_t>(n)] += w;
+        }
+    };
+
+    double t = 0.0;
+    while (t < double(outLenSrc)) {
+        const double s = srcPosAt(t);
+        const double srcF0 = srcF0At(s);
+        // Nearest voiced mark to the mapped position (only if it is really close).
+        const long long* nearest = nullptr;
+        if (srcF0 > 0.0 && !marks.empty()) {
+            auto it = std::lower_bound(marks.begin(), marks.end(), static_cast<long long>(s));
+            const long long* cand = nullptr;
+            double bestD = 1e18;
+            for (auto c : {it, it == marks.begin() ? it : it - 1}) {
+                if (c == marks.end()) continue;
+                const double dd = std::abs(double(*c) - s);
+                if (dd < bestD) { bestD = dd; cand = &*c; }
+            }
+            if (cand && bestD <= 1.5 * sr / srcF0) nearest = cand;
+        }
+        if (nearest) {
+            const double srcPeriod = sr / srcF0;
+            const double cents = samplePitchCurveCents(req.pitchCurveCents, t / samplesPerMsOut);
+            const double dstF0 = std::clamp(midiToFreq(req.targetNoteNum + cents / 100.0), 40.0, 2000.0);
+            const double dstPeriod = sr / dstF0;
+            // Grain density changes the output power by srcPeriod/dstPeriod; compensate in power
+            // terms so loudness does not follow pitch.
+            const double gain = std::sqrt(std::clamp(dstPeriod / (srcPeriod / formantRead), 0.25, 4.0));
+            addGrain(t, double(*nearest), srcPeriod, gain, false);
+            t += dstPeriod;
+        } else {
+            addGrain(t, s, hop, 1.0, true);
+            t += hop;
+        }
+    }
+    // Unvoiced grains are hop-spaced Hann windows (sum ~1); normalize only where they dominate.
+    for (size_t i = 0; i < y.size(); ++i) {
+        if (wsum[i] > 1.0) y[i] /= wsum[i];
+    }
+
+    // --- Convert to the output rate if needed.
+    const size_t outCount = static_cast<size_t>(std::max<long long>(1, std::llround(durSec * req.outSampleRate)));
+    std::vector<float> out(outCount, 0.0f);
+    const double ratio = double(sr) / req.outSampleRate;
+    for (size_t i = 0; i < outCount; ++i) {
+        const double si = i * ratio;
+        const size_t i0 = std::min(y.size() - 1, static_cast<size_t>(si));
+        const size_t i1 = std::min(y.size() - 1, i0 + 1);
+        const double fr = std::clamp(si - double(i0), 0.0, 1.0);
+        out[i] = static_cast<float>(y[i0] * (1.0 - fr) + y[i1] * fr);
     }
 
     const double gain = std::clamp(req.intensity / 100.0, 0.0, 2.0);
     const double breathMix = std::clamp(flags.breathiness / 100.0, 0.0, 1.0) * 0.15;
     uint32_t rng = 0x9E3779B9u;
-    for (size_t i = 0; i < outSamplesCount; ++i) {
+    for (size_t i = 0; i < outCount; ++i) {
         const double sample = out[i] + nextNoise(rng) * breathMix * std::abs(out[i]);
         out[i] = static_cast<float>(std::clamp(sample * gain, -0.98, 0.98));
     }
-
     return out;
 }
 
