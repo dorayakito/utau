@@ -8,3 +8,6 @@
 *.swp
 .DS_Store
 compile_commands.json
+
+# Third-party voicebanks (no redistribution license; keep local only)
+/cantores/
