@@ -444,8 +444,8 @@ void MainWindow::setupCentralUi() {
     splitter->addWidget(m_tabs);
 
     auto* sidePanel = new QWidget(this);
-    sidePanel->setMinimumWidth(185);
-    sidePanel->setMaximumWidth(235);
+    sidePanel->setMinimumWidth(300);
+    sidePanel->setMaximumWidth(340);
     auto* sideLayout = new QVBoxLayout(sidePanel);
     sideLayout->setContentsMargins(4, 4, 4, 4);
     sideLayout->setSpacing(4);
@@ -489,6 +489,9 @@ void MainWindow::setupCentralUi() {
     m_vibFadeOutSpin = makeVib(0.0, 100.0, 0, "%");
     m_vibPhaseSpin = makeVib(0.0, 100.0, 0, "%");
     m_vibOffsetSpin = makeVib(-100.0, 100.0, 0, "%");
+    for (QAbstractSpinBox* box : inspectorGroup->findChildren<QAbstractSpinBox*>()) {
+        box->setMinimumWidth(96);
+    }
     m_noteFlagsEdit = new QLineEdit(inspectorGroup);
 
     grid->addWidget(new QLabel("Lyric:"), 0, 0);
