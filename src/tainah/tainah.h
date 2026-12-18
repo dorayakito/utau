@@ -119,6 +119,10 @@ LT_API int32_t lt_render(const lt_render_options *options, lt_pcm *output, lt_er
 LT_API int32_t lt_analyze_formants(const lt_render_options *options, lt_formant_analysis *output, lt_error *error);
 LT_API void lt_pcm_free(lt_pcm *pcm);
 LT_API void lt_cache_clear_memory(void);
+/* Bytes used by the on-disk analysis cache (0 if it does not exist). */
+LT_API uint64_t lt_cache_disk_usage(void);
+/* Deletes the on-disk analysis cache files and clears the memory cache. */
+LT_API void lt_cache_clear_disk(void);
 #ifdef __cplusplus
 }
 #endif

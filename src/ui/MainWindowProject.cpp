@@ -3,6 +3,7 @@
 #include "core/UstWriter.hpp"
 #include "core/WavFile.hpp"
 #include "ui/PianoRollWidget.hpp"
+#include "tainah.h"
 
 #include <QCheckBox>
 #include <QCoreApplication>
@@ -16,6 +17,7 @@
 #include <QThread>
 
 #include <atomic>
+#include <filesystem>
 #include <thread>
 
 namespace utau::ui {
@@ -300,6 +302,36 @@ void MainWindow::onRedo() {
     m_redoStack.pop_back();
     restoreHistoryState(std::move(next));
     statusBar()->showMessage("Redo.");
+}
+
+namespace {
+std::filesystem::path pluginCacheDir() { return std::filesystem::temp_directory_path() / "utau_rt_cache"; }
+
+std::uint64_t directorySize(const std::filesystem::path& dir) {
+    std::uint64_t total = 0;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return 0;
+    for (const auto& e : std::filesystem::recursive_directory_iterator(dir, ec)) {
+        std::error_code fec;
+        if (e.is_regular_file(fec)) total += e.file_size(fec);
+    }
+    return total;
+}
+} // namespace
+
+std::uint64_t MainWindow::cacheUsageBytes() const {
+    return lt_cache_disk_usage() + directorySize(pluginCacheDir()) + m_synth.cacheMemoryBytes();
+}
+
+void MainWindow::clearAllCaches() {
+    if (m_playing) onStop(); else stopRenderThread();
+    const double mb = cacheUsageBytes() / (1024.0 * 1024.0);
+    m_synth.clearCache();
+    lt_cache_clear_disk();
+    std::error_code ec;
+    std::filesystem::remove_all(pluginCacheDir(), ec);
+    statusBar()->showMessage(QString("Cache cleared (%1 MB freed). Notes will be re-analyzed on the next render.")
+                                 .arg(mb, 0, 'f', 1), 6000);
 }
 
 } // namespace utau::ui

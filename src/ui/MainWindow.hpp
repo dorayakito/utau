@@ -95,6 +95,8 @@ private:
     void clearPitchOnSelected();
     void applyAutoCrossfade();
     void resetAllEnvelopes();
+    std::uint64_t cacheUsageBytes() const;
+    void clearAllCaches();
     void applyBatchLyrics();
     void syncActiveTrackFromRoll();
     void switchActiveTrack(int index);

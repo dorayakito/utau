@@ -14,6 +14,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
@@ -105,6 +106,12 @@ void MainWindow::setupMenuBar() {
         statusBar()->showMessage(checked ? "Auto VCV enabled." : "Auto VCV disabled (exact alias mode).");
     });
     toolsMenu->addAction("&Prefix Map...", this, &MainWindow::openPrefixMapDialog);
+    toolsMenu->addSeparator();
+    auto* clearCacheAct = toolsMenu->addAction("Clear Cache", this, &MainWindow::clearAllCaches);
+    connect(toolsMenu, &QMenu::aboutToShow, this, [this, clearCacheAct]() {
+        const double mb = cacheUsageBytes() / (1024.0 * 1024.0);
+        clearCacheAct->setText(QString("Clear &Cache (%1 MB)").arg(mb, 0, 'f', mb < 10 ? 1 : 0));
+    });
     m_pluginsMenu = toolsMenu->addMenu("&Plugins");
     refreshPluginsMenu();
 
@@ -139,7 +146,7 @@ void MainWindow::setupMenuBar() {
             "<p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, "
             "faithful to the classic legacy UTAU workflow and interface.</p>"
             "<p><b>Credits &amp; Third-Party Libraries:</b><br>"
-            "• <b>Tainah-rt</b> by Studio Pomar (WORLD / AudioModelSynthesis, LGPL-3.0): "
+            "• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): "
             "<a href=\"https://github.com/studiopomar/Tainah-rt\">github.com/studiopomar/Tainah-rt</a><br>"
             "• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): "
             "<a href=\"https://github.com/m13253/wavtool-yawu\">github.com/m13253/wavtool-yawu</a><br>"
@@ -147,8 +154,6 @@ void MainWindow::setupMenuBar() {
             "<a href=\"https://github.com/mackron/miniaudio\">github.com/mackron/miniaudio</a><br>"
             "• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): "
             "<a href=\"https://www.qt.io/\">qt.io</a><br>"
-            "• <b>OpenUTAU</b> by stakira (MIT, phonemizer &amp; crossfade reference): "
-            "<a href=\"https://github.com/stakira/OpenUtau\">github.com/stakira/OpenUtau</a><br>"
             "• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): "
             "<a href=\"https://utau2008.xrea.jp/\">utau2008.xrea.jp</a></p>");
     });

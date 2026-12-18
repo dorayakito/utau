@@ -177,6 +177,13 @@ void SynthEngine::clearCache() {
     m_noteCacheOrder.clear();
 }
 
+size_t SynthEngine::cacheMemoryBytes() const {
+    std::lock_guard<std::mutex> lock(m_cacheMutex);
+    size_t total = 0;
+    for (const auto& [key, samples] : m_noteCache) total += key.size() + samples.capacity() * sizeof(float);
+    return total;
+}
+
 namespace {
 
 /// Notes the resampler will process for these tracks (rests excluded, notes ending before

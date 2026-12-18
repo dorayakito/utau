@@ -43,7 +43,6 @@ The first layer is written as a classic UTAU track, so classic UTAU can still op
 - **wavtool-yawu** by StarBrilliant / m13253 (`Copyright (C) 2015 StarBrilliant`, LGPL-3.0, see `third_party/wavtool-yawu/COPYING`): https://github.com/m13253/wavtool-yawu
 - **miniaudio** by David Reid / mackron (MIT-0 / Unlicense): https://github.com/mackron/miniaudio
 - **Qt 6** by The Qt Company (LGPL-3.0 / GPL-3.0): https://www.qt.io/
-- **OpenUTAU** by stakira (MIT, phonemizer & crossfade architecture reference): https://github.com/stakira/OpenUtau
 - **UTAU** by Ameya/Ayame (classic `.ust` / `oto.ini` / plugin format inspiration): https://utau2008.xrea.jp/
 
 ## Build & Run

@@ -351,6 +351,31 @@ void lt_cache_clear_memory(void) {
     std::lock_guard<std::mutex> lock(cache_mutex());
     analysis_cache().clear();
 }
+static bool is_analysis_cache_file(const fs::path &p) {
+    const auto name = p.filename().string();
+    return name.rfind("v2-", 0) == 0 && (p.extension() == ".bin" || p.extension() == ".tmp");
+}
+uint64_t lt_cache_disk_usage(void) {
+    uint64_t total = 0;
+    std::error_code ec;
+    const auto dir = analysis_cache_dir();
+    if (dir.empty() || !fs::is_directory(dir, ec)) return 0;
+    for (const auto &entry : fs::directory_iterator(dir, ec)) {
+        std::error_code fec;
+        if (entry.is_regular_file(fec) && is_analysis_cache_file(entry.path())) total += entry.file_size(fec);
+    }
+    return total;
+}
+void lt_cache_clear_disk(void) {
+    lt_cache_clear_memory();
+    std::error_code ec;
+    const auto dir = analysis_cache_dir();
+    if (dir.empty() || !fs::is_directory(dir, ec)) return;
+    for (const auto &entry : fs::directory_iterator(dir, ec)) {
+        std::error_code fec;
+        if (entry.is_regular_file(fec) && is_analysis_cache_file(entry.path())) fs::remove(entry.path(), fec);
+    }
+}
 
 int32_t lt_analyze_formants(const lt_render_options *o, lt_formant_analysis *out, lt_error *error) {
     if (!out || out->struct_size < sizeof(lt_formant_analysis) || !error || error->struct_size < sizeof(lt_error)) return 1;

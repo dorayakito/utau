@@ -52,7 +52,7 @@ struct RenderResult {
     std::vector<float> samples;
 };
 
-/// Offline/pre-buffer UTAU synthesizer with OpenUTAU-style timing scaling,
+/// Offline/pre-buffer UTAU synthesizer with proportional timing scaling,
 /// pluggable IResampler (Tainah / TD-PSOLA / External), IWavtool, and note-level render cache.
 class SynthEngine {
 public:
@@ -70,6 +70,8 @@ public:
     int f0Method() const { return m_f0Method; }
 
     void clearCache();
+    /// Approximate memory held by the rendered-note cache, in bytes.
+    size_t cacheMemoryBytes() const;
 
     /// Renders an entire project (or from `startTick` onward) into a mono/stereo float buffer.
     RenderResult renderProject(const core::Project& project, VoicebankCache& cache,
