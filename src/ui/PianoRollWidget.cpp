@@ -670,16 +670,9 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
         QColor border = selected ? QColor(225, 30, 175) : activeBase;
         border.setAlpha(static_cast<int>(std::round(255.0 * (selected ? std::max(0.45, activeOp) : activeOp))));
 
-        QPolygon poly;
-        const int slant = std::min(5, r.width() / 5);
-        poly << QPoint(r.left() + slant, r.top())
-             << QPoint(r.right(), r.top())
-             << QPoint(r.right() - slant, r.bottom())
-             << QPoint(r.left(), r.bottom());
-
         p.setBrush(fill);
-        p.setPen(QPen(border, 1.3));
-        p.drawPolygon(poly);
+        p.setPen(QPen(border, 1.0));
+        p.drawRect(r.adjusted(0, 0, -1, -1));
 
         // Draw classic UTAU volume envelope curve inside the note
         if (r.width() >= 12 && note.lyric != "R" && note.lyric != "r") {
@@ -776,7 +769,7 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
     p.save();
     p.setClipRect(area);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QPen(QColor(25, 70, 200), 1.6)); // Classic UTAU blue pitch line
+    const QColor pitchColor(215, 65, 45); // UTAU classic red pitch line
 
     const double secPerBeat = 60.0 / std::max(20.0, m_tempo);
     const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
@@ -789,7 +782,7 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
         const int xEnd = tickToX(note.startTick + note.lengthTicks);
         if (xEnd < area.left() || xStart > area.right()) continue;
 
-        const int clampedStart = std::max(area.left(), xStart - 24);
+        const int clampedStart = std::max(area.left(), xStart);
         const int clampedEnd = std::min(area.right(), xEnd);
         if (clampedEnd <= clampedStart) continue;
 
@@ -813,7 +806,7 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
             path.lineTo(clampedEnd, pitchToY(core::evaluatePitchAtTime(sorted, idx, timeSec, m_tempo, m_mode2)));
         }
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(QColor(25, 70, 200), 1.6));
+        p.setPen(QPen(pitchColor, 1.8));
         p.drawPath(path);
 
         // Draw Mode2 draggable control points
@@ -821,9 +814,9 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
             const double noteStartMs = note.startTick * msPerTick;
             auto drawDot = [&](int tick, double pitchVal, bool isStart) {
                 const QPoint c(tickToX(tick), pitchToY(pitchVal));
-                p.setBrush(isStart ? QColor(255, 220, 90) : QColor(255, 255, 255));
-                p.setPen(QPen(QColor(190, 60, 20), 1.5));
-                p.drawEllipse(c, 4, 4);
+                p.setBrush(isStart ? QColor(255, 236, 160) : QColor(255, 255, 255));
+                p.setPen(QPen(QColor(190, 90, 60), 1.0));
+                p.drawEllipse(c, 3, 3);
             };
 
             const int pbsTick = static_cast<int>(std::round((noteStartMs + note.pbsTimeMs) / msPerTick));
@@ -1150,7 +1143,7 @@ void PianoRollWidget::drawCrossfades(QPainter& p, const QRect& area) {
 
         const QColor line = xf.explicitLength ? QColor(214, 102, 20) : QColor(232, 150, 60);
         QColor fill = line;
-        fill.setAlpha(static_cast<int>(55 * op));
+        fill.setAlpha(static_cast<int>(38 * op));
 
         const double prevTop = noteToY(prev->noteNum) + 1, prevBot = prevTop + m_rowHeight - 2;
         const double nextTop = noteToY(next->noteNum) + 1, nextBot = nextTop + m_rowHeight - 2;
@@ -1166,8 +1159,6 @@ void PianoRollWidget::drawCrossfades(QPainter& p, const QRect& area) {
         p.setPen(QPen(line, 1.4));
         p.drawLine(QPointF(x1, prevTop), QPointF(x2, prevBot));
         p.drawLine(QPointF(x1, nextBot), QPointF(x2, nextTop));
-        p.setPen(QPen(line, 1.0, Qt::DotLine));
-        p.drawLine(QPointF(x1, std::min(prevTop, nextTop)), QPointF(x1, std::max(prevBot, nextBot)));
 
         // Drag handle at the crossfade end, on the incoming note's top edge
         const QPointF h(x2, nextTop);
