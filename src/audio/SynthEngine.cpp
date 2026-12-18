@@ -381,6 +381,12 @@ struct ScheduledNote {
 };
 
 
+/// "+" and "-" continue the previous phoneme (OpenUTAU / Synthesizer V convention): the
+/// note sustains the previous sample, starting past its consonant, with no new attack.
+bool isContinuationLyric(const std::string& lyric) {
+    return lyric == "+" || lyric == "-";
+}
+
 /// Crossfade length wanted at the head of `nxt`. An explicit VoiceOverlap is honoured
 /// (5 ms anti-click floor). Otherwise very short oto overlaps are lengthened up to
 /// kMinAutoCrossfadeSec, capped at 80% of the preutterance so the previous note never
@@ -479,6 +485,22 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
                     item.overlapSec = 0.0;
                 }
             }
+        }
+
+        // Continuation: reuse the previous note's sample, skipping its consonant (stp), with a
+        // short crossfade lead-in, so the vowel sustains without a new attack.
+        if (isContinuationLyric(note.lyric) && k > 0 && !sched[k - 1].isFallback &&
+            sched[k - 1].oto && sched[k - 1].wav) {
+            const auto& prevNote = sched[k - 1];
+            item.oto = prevNote.oto;
+            item.wav = prevNote.wav;
+            item.isFallback = false;
+            // A short lead-in equal to the crossfade gives the legato join; there is no consonant.
+            // Never shorter than the 5 ms anti-click floor, even when the previous oto has no overlap.
+            item.overlapSec = std::clamp(prevNote.overlapSec, 0.005, 0.010);
+            item.preutterSec = item.overlapSec;
+            item.overlapExplicit = false;
+            item.stpExtraMs = prevNote.oto->consonantMs;
         }
 
         item.actualStartSec = item.nominalStartSec - item.preutterSec;

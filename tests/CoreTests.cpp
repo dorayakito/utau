@@ -1020,6 +1020,45 @@ private slots:
         }
     }
 
+    void testContinuationNotesSustainPreviousPhoneme() {
+        // "+" / "-" continue the previous phoneme: no preutterance and no new attack.
+        const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(viictorDir, vb));
+
+        utau::core::Project proj;
+        proj.tempo = 120.0;
+        utau::core::Note a;
+        a.id = 1; a.startTick = 0; a.lengthTicks = 960; a.noteNum = 60; a.lyric = "- あ";
+        utau::core::Note cont;
+        cont.id = 2; cont.startTick = 960; cont.lengthTicks = 960; cont.noteNum = 62; cont.lyric = "+";
+        proj.activeTrack().notes = {a, cont};
+
+        utau::audio::SynthEngine synth;
+        const auto timings = synth.computeNoteTimings(proj, proj.activeTrack().notes, cache);
+        QCOMPARE(timings.size(), size_t(2));
+        const auto& first = timings[0];
+        const auto& second = timings[1];
+        // No consonant attack: the lead-in is only the short crossfade (<= 10 ms), never a full preutterance.
+        QVERIFY2(second.preutterSec <= 0.010 + 1e-9,
+                 qPrintable(QString("continuation lead-in %1 s").arg(second.preutterSec)));
+        QVERIFY(second.actualStartSec < second.nominalStartSec);
+        QVERIFY(second.actualStartSec >= first.actualStartSec);
+        // Sample-based continuation crossfades into the previous note; the synthetic
+        // fallback never does. This is what distinguishes the two.
+        QCOMPARE(second.prevNoteId, 1);
+        QVERIFY2(second.crossfadeInSec > 0.0,
+                 qPrintable(QString("continuation has no crossfade (%1 s)").arg(second.crossfadeInSec)));
+
+        // The continuation must be audible and sustain the vowel (no silent gap at the join).
+        const auto res = renderMono(synth, proj, cache).samples;
+        const size_t joinSample = msToSamples(1000.0);     // 2 beats at 120 bpm
+        const float tailRms = minSlidingRms(res, joinSample + msToSamples(60.0), joinSample + msToSamples(300.0),
+                                            msToSamples(20.0));
+        QVERIFY2(tailRms > 0.02f, qPrintable(QString("continuation silent, min RMS %1").arg(tailRms)));
+    }
+
     void testResamplerStpAndFallbackPsola() {
         // 1. TainahResampler with stpMs = 0, 100, 200 on VIICTOR "a う"
         const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
