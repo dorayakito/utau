@@ -3,7 +3,11 @@
 #include "core/PitchCurve.hpp"
 #include "ui/OtoEditorWidget.hpp"
 #include "ui/PianoRollWidget.hpp"
+#include "ui/WaveformWidget.hpp"
 #include "ui/VoicebankDialogs.hpp"
+
+#include <chrono>
+#include <future>
 
 #include <QAction>
 #include <QCloseEvent>
@@ -454,7 +458,9 @@ void MainWindow::onStop() {
     haltPlayback();
     m_playStartTick = 0;
     m_pianoRoll->setPlayheadTick(0);
+    if (m_waveform) m_waveform->setPlayheadSec(-1.0);
     if (m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
+    if (m_waveDirty) refreshWaveform();
     statusBar()->showMessage("Stopped.");
 }
 
@@ -465,11 +471,85 @@ void MainWindow::onPlaybackTick() {
     }
     updateRenderProgress();
     m_pianoRoll->setPlayheadTick(currentPlaybackTick());
+    if (m_waveform) {
+        const double sec = currentPlaybackTick() / static_cast<double>(core::kTicksPerBeat) * 60.0 /
+                           std::max(20.0, m_project.tempo);
+        m_waveform->setPlayheadSec(sec);
+    }
     if (m_settings.followPlayhead) m_pianoRoll->followPlayhead();
 }
 
 void MainWindow::onNoteSelected(int noteId) {
     syncInspectorFromNote(noteId);
+}
+
+void MainWindow::refreshWaveform() {
+    if (!m_waveform) return;
+    if (!m_waveDebounce) {
+        m_waveDebounce = new QTimer(this);
+        m_waveDebounce->setSingleShot(true);
+        m_waveDebounce->setInterval(350);
+        connect(m_waveDebounce, &QTimer::timeout, this, &MainWindow::startWaveformRender);
+        m_wavePoll = new QTimer(this);
+        m_wavePoll->setInterval(30);
+        connect(m_wavePoll, &QTimer::timeout, this, &MainWindow::pollWaveform);
+    }
+    // Transition markers come from the same schedule the renderer uses, all layers.
+    syncActiveTrackFromRoll();
+    std::vector<double> onsets;
+    std::vector<WaveformWidget::Band> bands;
+    for (const auto& track : m_project.tracks) {
+        for (const auto& t : m_synth.computeNoteTimings(m_project, track.notes, m_vbCache)) {
+            onsets.push_back(t.actualStartSec);
+            if (t.prevNoteId >= 0 && t.crossfadeInSec > 0.0) {
+                bands.push_back({t.actualStartSec, t.actualStartSec + t.crossfadeInSec});
+            }
+        }
+    }
+    m_waveform->setTransitions(std::move(onsets), std::move(bands));
+    m_waveDebounce->start();
+}
+
+void MainWindow::startWaveformRender() {
+    if (m_playing || m_waveFuture.valid()) {
+        m_waveDirty = true; // playback owns the voicebank now; re-render when it is free
+        return;
+    }
+    m_waveDirty = false;
+    const core::Project snap = m_project;
+    m_waveFuture = std::async(std::launch::async, [this, snap]() {
+        return m_synth.renderProject(snap, m_vbCache);
+    });
+    m_wavePoll->start();
+}
+
+void MainWindow::pollWaveform() {
+    if (!m_waveFuture.valid() || m_waveFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    m_wavePoll->stop();
+    const audio::RenderResult res = m_waveFuture.get();
+
+    // Downsample to a fixed number of columns, keeping the loudest signed sample per column.
+    constexpr size_t kColumns = 2048;
+    const size_t ch = static_cast<size_t>(std::max(1, res.channels));
+    const size_t frames = res.samples.size() / ch;
+    std::vector<float> cols(kColumns, 0.0f);
+    if (frames > 0) {
+        for (size_t c = 0; c < kColumns; ++c) {
+            const size_t a = c * frames / kColumns;
+            const size_t b = std::max(a + 1, (c + 1) * frames / kColumns);
+            float best = 0.0f;
+            for (size_t f = a; f < b && f < frames; ++f) {
+                float v = 0.0f;
+                for (size_t k = 0; k < ch; ++k) v += res.samples[f * ch + k];
+                v /= static_cast<float>(ch);
+                if (std::abs(v) > std::abs(best)) best = v;
+            }
+            cols[c] = best;
+        }
+    }
+    const double totalSec = frames / static_cast<double>(std::max(1, res.sampleRate));
+    m_waveform->setWaveform(std::move(cols), totalSec);
+    if (m_waveDirty && !m_playing) startWaveformRender();
 }
 
 void MainWindow::refreshCrossfades() {
@@ -492,6 +572,7 @@ void MainWindow::refreshCrossfades() {
 void MainWindow::onNotesChanged() {
     pushUndoSnapshot();
     refreshCrossfades();
+    refreshWaveform();
     syncInspectorFromNote(m_pianoRoll->selectedNoteId());
 }
 

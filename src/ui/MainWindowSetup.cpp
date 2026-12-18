@@ -2,6 +2,7 @@
 #include "core/PitchCurve.hpp"
 #include "ui/OtoEditorWidget.hpp"
 #include "ui/PianoRollWidget.hpp"
+#include "ui/WaveformWidget.hpp"
 
 #include <QAction>
 #include <QApplication>
@@ -543,7 +544,15 @@ void MainWindow::setupCentralUi() {
     splitter->setStretchFactor(0, 1);
     splitter->setStretchFactor(1, 0);
     splitter->setSizes({1010, 210});
-    setCentralWidget(splitter);
+
+    m_waveform = new WaveformWidget(this);
+    auto* wrap = new QWidget(this);
+    auto* wrapLayout = new QVBoxLayout(wrap);
+    wrapLayout->setContentsMargins(0, 0, 0, 0);
+    wrapLayout->setSpacing(0);
+    wrapLayout->addWidget(splitter, 1);
+    wrapLayout->addWidget(m_waveform, 0);
+    setCentralWidget(wrap);
 }
 
 void MainWindow::setupShortcuts() {
