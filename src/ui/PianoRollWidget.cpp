@@ -1728,12 +1728,14 @@ void PianoRollWidget::wheelEvent(QWheelEvent* event) {
         return;
     }
 
-    double dx = precise ? pixel.x() : angle.x() / 2.0;
-    double dy = precise ? pixel.y() : angle.y() / 3.0;
+    // Angle units are 1 px each, so one mouse notch (120 units) scrolls about 120 px.
+    constexpr double kPreciseGain = 1.5;
+    double dx = precise ? pixel.x() * kPreciseGain : angle.x();
+    double dy = precise ? pixel.y() * kPreciseGain : angle.y();
 
     // Classic mouse wheels have no horizontal axis: Shift turns vertical into horizontal
     if ((event->modifiers() & Qt::ShiftModifier) && dx == 0.0) {
-        dx = precise ? dy : angle.y() / 2.0;
+        dx = dy;
         dy = 0.0;
     }
 
