@@ -54,6 +54,13 @@ struct OtoEntry {
     double overlapMs = 0.0;
 };
 
+/// One point of an automation curve inside a note.
+struct ValuePoint {
+    double offsetMs = 0.0; ///< From the note start (ms)
+    double value = 0.0;    ///< 0..200
+    bool operator==(const ValuePoint&) const = default;
+};
+
 /// A single note (or rest "R") in a track.
 struct Note {
     int id = 0;
@@ -61,8 +68,8 @@ struct Note {
     int lengthTicks = kTicksPerBeat;
     int noteNum = 60;         ///< MIDI note number (60 = C4)
     std::string lyric = "a";  ///< Phoneme / alias, or "R" for rest
-    int intensity = 100;      ///< 0..200
-    int modulation = 0;       ///< 0..200
+    int intensity = 100;      ///< 0..200 (base value; the curve below takes over when present)
+    int modulation = 0;       ///< 0..200 (base value; the curve below takes over when present)
     int velocity = 100;       ///< Consonant velocity (0..200)
     std::string flags;        ///< Note-level resampler flags
 
@@ -84,6 +91,7 @@ struct Note {
     double vbrFadeOutPct = 20.0;
     double vbrPhasePct = 0.0;
     double vbrPitchOffsetPct = 0.0;
+    double vibratoVolLinkPct = 0.0; ///< Volume dip linked to the vibrato wave (-100..100; OpenUtau "volLink")
 
     // Volume envelope & timing overrides
     Envelope envelope;
@@ -93,6 +101,10 @@ struct Note {
     std::optional<double> tempoOverride;
 
     bool operator==(const Note&) const = default;
+    /// Optional automation inside the note: value (0..200) at `offsetMs` from the note start,
+    /// sorted by offset and linearly interpolated. Empty = the scalar above is used everywhere.
+    std::vector<ValuePoint> intensityCurve;
+    std::vector<ValuePoint> modulationCurve;
 };
 
 /// Voicebank metadata and oto.ini entries.

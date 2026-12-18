@@ -2,6 +2,7 @@
 #include "analysis_cache.h"
 #include "common.h"
 
+#include <atomic>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -26,7 +27,8 @@ namespace fs = std::filesystem;
 constexpr size_t kMemoryCacheBudget = 384ull * 1024 * 1024;
 // When the disk cache grows past its cap, the least recently used files (by
 // modification time, refreshed on every hit) are removed down to 80% of it.
-constexpr uint64_t kDiskCacheCap = 2ull * 1024 * 1024 * 1024;
+// Default 300 MB; the host may change it at run time (lt_cache_set_disk_limit).
+std::atomic<uint64_t> g_disk_cache_cap{300ull * 1024 * 1024};
 constexpr uint64_t kDiskMagic = 0x3257414e4941544cull; // "LTAINAW2"
 constexpr uint64_t kMaxFrames = 100000;
 constexpr uint64_t kMaxModelBytes = 256ull * 1024 * 1024;
@@ -149,10 +151,10 @@ void prune_disk_cache(const fs::path &directory) {
         items.push_back({entry.last_write_time(fec), size, entry.path()});
         total += size;
     }
-    if (total <= kDiskCacheCap) return;
+    if (total <= g_disk_cache_cap.load()) return;
     std::sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.time < b.time; });
     for (const auto &item : items) {
-        if (total <= kDiskCacheCap / 10 * 8) break;
+        if (total <= g_disk_cache_cap.load() / 10 * 8) break;
         std::error_code rec;
         if (fs::remove(item.path, rec)) total -= item.size;
     }
@@ -308,6 +310,10 @@ void clear_disk_cache() {
         std::error_code fec;
         if (entry.is_regular_file(fec) && is_disk_cache_file(entry.path(), true)) fs::remove(entry.path(), fec);
     }
+}
+
+void set_disk_cache_cap(uint64_t bytes) {
+    g_disk_cache_cap.store(std::max<uint64_t>(bytes, 16ull * 1024 * 1024));
 }
 
 } // namespace tainah

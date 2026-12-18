@@ -10,6 +10,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
@@ -31,8 +32,25 @@ class LayerListWidget final : public QListWidget {
 public:
     using QListWidget::QListWidget;
     std::function<void()> onOrderChanged;
+    std::function<void(int row)> onSwatchClicked; ///< Left click on an item's color square
 
 protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        // The color square opens the picker directly instead of selecting or dragging the row.
+        if (event->button() == Qt::LeftButton && onSwatchClicked) {
+            if (QListWidgetItem* it = itemAt(event->pos())) {
+                const QRect r = visualItemRect(it);
+                const int swatchEdge = r.left() + std::max(iconSize().width(), 12) + 10;
+                if (event->pos().x() <= swatchEdge) {
+                    onSwatchClicked(row(it));
+                    event->accept();
+                    return;
+                }
+            }
+        }
+        QListWidget::mousePressEvent(event);
+    }
+
     void dropEvent(QDropEvent* event) override {
         const QSignalBlocker blocker(this);
         QListWidget::dropEvent(event);
@@ -62,6 +80,145 @@ QString formatPanLabel(int panPct) {
 }
 
 } // namespace
+
+void MainWindow::onLayerContextMenu(const QPoint& pos) {
+    QListWidgetItem* item = m_layersList->itemAt(pos);
+    if (!item) return;
+    const int idx = m_layersList->row(item);
+    if (idx < 0 || static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+
+    auto& track = m_project.tracks[static_cast<size_t>(idx)];
+    QMenu menu(this);
+
+    // Volume slider action
+    auto* volWidget = new QWidget(&menu);
+    auto* volLayout = new QVBoxLayout(volWidget);
+    volLayout->setContentsMargins(10, 4, 10, 4);
+    volLayout->setSpacing(2);
+    const int initVol = static_cast<int>(std::lround(std::clamp(track.volume, 0.0, 2.0) * 100.0));
+    auto* volLabel = new QLabel(QString("Volume: %1%").arg(initVol), volWidget);
+    auto* volSlider = new QSlider(Qt::Horizontal, volWidget);
+    volSlider->setRange(0, 200);
+    volSlider->setValue(initVol);
+    volSlider->setMinimumWidth(160);
+    volLayout->addWidget(volLabel);
+    volLayout->addWidget(volSlider);
+    auto* volAction = new QWidgetAction(&menu);
+    volAction->setDefaultWidget(volWidget);
+    menu.addAction(volAction);
+
+    connect(volSlider, &QSlider::valueChanged, this, [this, idx, volLabel](int v) {
+        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+        m_project.tracks[static_cast<size_t>(idx)].volume = v / 100.0;
+        volLabel->setText(QString("Volume: %1%").arg(v));
+        setDirty(true);
+    });
+
+    // Pan slider action
+    auto* panWidget = new QWidget(&menu);
+    auto* panLayout = new QVBoxLayout(panWidget);
+    panLayout->setContentsMargins(10, 4, 10, 4);
+    panLayout->setSpacing(2);
+    const int initPan = static_cast<int>(std::lround(std::clamp(track.pan, -1.0, 1.0) * 100.0));
+    auto* panLabel = new QLabel(formatPanLabel(initPan), panWidget);
+    auto* panSlider = new QSlider(Qt::Horizontal, panWidget);
+    panSlider->setRange(-100, 100);
+    panSlider->setValue(initPan);
+    panSlider->setMinimumWidth(160);
+    panLayout->addWidget(panLabel);
+    panLayout->addWidget(panSlider);
+    auto* panAction = new QWidgetAction(&menu);
+    panAction->setDefaultWidget(panWidget);
+    menu.addAction(panAction);
+
+    connect(panSlider, &QSlider::valueChanged, this, [this, idx, panLabel](int v) {
+        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+        m_project.tracks[static_cast<size_t>(idx)].pan = v / 100.0;
+        panLabel->setText(formatPanLabel(v));
+        setDirty(true);
+    });
+
+    menu.addSeparator();
+
+    // Opacity slider action
+    auto* opWidget = new QWidget(&menu);
+    auto* opLayout = new QVBoxLayout(opWidget);
+    opLayout->setContentsMargins(10, 4, 10, 4);
+    opLayout->setSpacing(2);
+    const int initOp = static_cast<int>(std::lround(std::clamp(track.opacity, 0.1, 1.0) * 100.0));
+    auto* opLabel = new QLabel(QString("Opacity: %1%").arg(initOp), opWidget);
+    auto* opSlider = new QSlider(Qt::Horizontal, opWidget);
+    opSlider->setRange(10, 100);
+    opSlider->setValue(initOp);
+    opSlider->setMinimumWidth(160);
+    opLayout->addWidget(opLabel);
+    opLayout->addWidget(opSlider);
+    auto* opAction = new QWidgetAction(&menu);
+    opAction->setDefaultWidget(opWidget);
+    menu.addAction(opAction);
+
+    connect(opSlider, &QSlider::valueChanged, this, [this, idx, item, opLabel](int v) {
+        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+        auto& tr = m_project.tracks[static_cast<size_t>(idx)];
+        tr.opacity = v / 100.0;
+        opLabel->setText(QString("Opacity: %1%").arg(v));
+        item->setIcon(makeLayerSwatchIcon(tr.color, tr.opacity));
+        if (idx == m_project.activeTrackIndex) {
+            m_pianoRoll->setActiveTrackAppearance(QColor(QString::fromStdString(tr.color)), tr.opacity);
+        } else {
+            updateGhostTracks();
+        }
+        setDirty(true);
+    });
+
+    QAction* colorAct = menu.addAction("Choose Color...");
+    connect(colorAct, &QAction::triggered, this, [this, idx]() { chooseLayerColor(idx); });
+
+    menu.addSeparator();
+    QAction* resetMixAct = menu.addAction("Reset Volume & Pan");
+    connect(resetMixAct, &QAction::triggered, this, [this, idx]() {
+        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+        m_project.tracks[static_cast<size_t>(idx)].volume = 1.0;
+        m_project.tracks[static_cast<size_t>(idx)].pan = 0.0;
+        setDirty(true);
+    });
+
+    menu.exec(m_layersList->viewport()->mapToGlobal(pos));
+    pushUndoSnapshot();
+}
+
+bool MainWindow::chooseLayerColor(int idx) {
+    if (idx < 0 || static_cast<size_t>(idx) >= m_project.tracks.size()) return false;
+    auto& tr = m_project.tracks[static_cast<size_t>(idx)];
+    const QColor cur(QString::fromStdString(tr.color));
+    const QColor chosen = QColorDialog::getColor(cur.isValid() ? cur : QColor(0, 165, 225),
+                                                 this, "Choose Layer Color");
+    if (!chosen.isValid() || chosen == cur) return false;
+    tr.color = chosen.name(QColor::HexRgb).toStdString();
+    refreshLayersList();
+    if (idx == m_project.activeTrackIndex) {
+        m_pianoRoll->setActiveTrackAppearance(chosen, tr.opacity);
+    } else {
+        updateGhostTracks();
+    }
+    setDirty(true);
+    return true;
+}
+
+void MainWindow::onLayerDoubleClicked(QListWidgetItem* item) {
+    if (!item) return;
+    const int idx = m_layersList->row(item);
+    if (idx < 0 || static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, "Rename Layer", "Layer Name:",
+                                               QLineEdit::Normal,
+                                               QString::fromStdString(m_project.tracks[static_cast<size_t>(idx)].name), &ok);
+    if (ok && !name.trimmed().isEmpty()) {
+        m_project.tracks[static_cast<size_t>(idx)].name = name.trimmed().toStdString();
+        refreshLayersList();
+        pushUndoSnapshot();
+    }
+}
 
 QGroupBox* MainWindow::createLayersPanel(QWidget* parent) {
     // Arrangement Layers (Multitrack)
@@ -102,6 +259,9 @@ QGroupBox* MainWindow::createLayersPanel(QWidget* parent) {
     layerList->setDragDropMode(QAbstractItemView::InternalMove);
     layerList->setDefaultDropAction(Qt::MoveAction);
     layerList->setContextMenuPolicy(Qt::CustomContextMenu);
+    layerList->onSwatchClicked = [this](int row) {
+        if (chooseLayerColor(row)) pushUndoSnapshot();
+    };
     layerList->onOrderChanged = [this]() {
         syncActiveTrackFromRoll();
         const int oldActiveIdx = m_project.activeTrackIndex;
@@ -130,140 +290,11 @@ QGroupBox* MainWindow::createLayersPanel(QWidget* parent) {
     connect(m_layersList, &QListWidget::currentRowChanged, this, [this](int row) {
         if (row >= 0) switchActiveTrack(row);
     });
-    connect(m_layersList, &QListWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        QListWidgetItem* item = m_layersList->itemAt(pos);
-        if (!item) return;
-        const int idx = m_layersList->row(item);
-        if (idx < 0 || static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-
-        auto& track = m_project.tracks[static_cast<size_t>(idx)];
-        QMenu menu(this);
-
-        // Volume slider action
-        auto* volWidget = new QWidget(&menu);
-        auto* volLayout = new QVBoxLayout(volWidget);
-        volLayout->setContentsMargins(10, 4, 10, 4);
-        volLayout->setSpacing(2);
-        const int initVol = static_cast<int>(std::lround(std::clamp(track.volume, 0.0, 2.0) * 100.0));
-        auto* volLabel = new QLabel(QString("Volume: %1%").arg(initVol), volWidget);
-        auto* volSlider = new QSlider(Qt::Horizontal, volWidget);
-        volSlider->setRange(0, 200);
-        volSlider->setValue(initVol);
-        volSlider->setMinimumWidth(160);
-        volLayout->addWidget(volLabel);
-        volLayout->addWidget(volSlider);
-        auto* volAction = new QWidgetAction(&menu);
-        volAction->setDefaultWidget(volWidget);
-        menu.addAction(volAction);
-
-        connect(volSlider, &QSlider::valueChanged, this, [this, idx, volLabel](int v) {
-            if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-            m_project.tracks[static_cast<size_t>(idx)].volume = v / 100.0;
-            volLabel->setText(QString("Volume: %1%").arg(v));
-            setDirty(true);
-        });
-
-        // Pan slider action
-        auto* panWidget = new QWidget(&menu);
-        auto* panLayout = new QVBoxLayout(panWidget);
-        panLayout->setContentsMargins(10, 4, 10, 4);
-        panLayout->setSpacing(2);
-        const int initPan = static_cast<int>(std::lround(std::clamp(track.pan, -1.0, 1.0) * 100.0));
-        auto* panLabel = new QLabel(formatPanLabel(initPan), panWidget);
-        auto* panSlider = new QSlider(Qt::Horizontal, panWidget);
-        panSlider->setRange(-100, 100);
-        panSlider->setValue(initPan);
-        panSlider->setMinimumWidth(160);
-        panLayout->addWidget(panLabel);
-        panLayout->addWidget(panSlider);
-        auto* panAction = new QWidgetAction(&menu);
-        panAction->setDefaultWidget(panWidget);
-        menu.addAction(panAction);
-
-        connect(panSlider, &QSlider::valueChanged, this, [this, idx, panLabel](int v) {
-            if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-            m_project.tracks[static_cast<size_t>(idx)].pan = v / 100.0;
-            panLabel->setText(formatPanLabel(v));
-            setDirty(true);
-        });
-
-        menu.addSeparator();
-
-        // Opacity slider action
-        auto* opWidget = new QWidget(&menu);
-        auto* opLayout = new QVBoxLayout(opWidget);
-        opLayout->setContentsMargins(10, 4, 10, 4);
-        opLayout->setSpacing(2);
-        const int initOp = static_cast<int>(std::lround(std::clamp(track.opacity, 0.1, 1.0) * 100.0));
-        auto* opLabel = new QLabel(QString("Opacity: %1%").arg(initOp), opWidget);
-        auto* opSlider = new QSlider(Qt::Horizontal, opWidget);
-        opSlider->setRange(10, 100);
-        opSlider->setValue(initOp);
-        opSlider->setMinimumWidth(160);
-        opLayout->addWidget(opLabel);
-        opLayout->addWidget(opSlider);
-        auto* opAction = new QWidgetAction(&menu);
-        opAction->setDefaultWidget(opWidget);
-        menu.addAction(opAction);
-
-        connect(opSlider, &QSlider::valueChanged, this, [this, idx, item, opLabel](int v) {
-            if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-            auto& tr = m_project.tracks[static_cast<size_t>(idx)];
-            tr.opacity = v / 100.0;
-            opLabel->setText(QString("Opacity: %1%").arg(v));
-            item->setIcon(makeLayerSwatchIcon(tr.color, tr.opacity));
-            if (idx == m_project.activeTrackIndex) {
-                m_pianoRoll->setActiveTrackAppearance(QColor(QString::fromStdString(tr.color)), tr.opacity);
-            } else {
-                updateGhostTracks();
-            }
-            setDirty(true);
-        });
-
-        QAction* colorAct = menu.addAction("Choose Color...");
-        connect(colorAct, &QAction::triggered, this, [this, idx]() {
-            if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-            auto& tr = m_project.tracks[static_cast<size_t>(idx)];
-            const QColor cur(QString::fromStdString(tr.color));
-            const QColor chosen = QColorDialog::getColor(cur.isValid() ? cur : QColor(0, 165, 225),
-                                                         this, "Choose Layer Color");
-            if (chosen.isValid()) {
-                tr.color = chosen.name(QColor::HexRgb).toStdString();
-                refreshLayersList();
-                if (idx == m_project.activeTrackIndex) {
-                    m_pianoRoll->setActiveTrackAppearance(chosen, tr.opacity);
-                } else {
-                    updateGhostTracks();
-                }
-                setDirty(true);
-            }
-        });
-
-        menu.addSeparator();
-        QAction* resetMixAct = menu.addAction("Reset Volume & Pan");
-        connect(resetMixAct, &QAction::triggered, this, [this, idx]() {
-            if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-            m_project.tracks[static_cast<size_t>(idx)].volume = 1.0;
-            m_project.tracks[static_cast<size_t>(idx)].pan = 0.0;
-            setDirty(true);
-        });
-
-        menu.exec(m_layersList->viewport()->mapToGlobal(pos));
-        pushUndoSnapshot();
+    connect(m_layersList, &QListWidget::customContextMenuRequested, this, [this](const QPoint& p) {
+        onLayerContextMenu(p);
     });
     connect(m_layersList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
-        if (!item) return;
-        const int idx = m_layersList->row(item);
-        if (idx < 0 || static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, "Rename Layer", "Layer Name:",
-                                                   QLineEdit::Normal,
-                                                   QString::fromStdString(m_project.tracks[static_cast<size_t>(idx)].name), &ok);
-        if (ok && !name.trimmed().isEmpty()) {
-            m_project.tracks[static_cast<size_t>(idx)].name = name.trimmed().toStdString();
-            refreshLayersList();
-            pushUndoSnapshot();
-        }
+        onLayerDoubleClicked(item);
     });
     layersLayout->addWidget(m_layersList);
 

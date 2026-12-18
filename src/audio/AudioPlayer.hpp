@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 namespace utau::audio {
@@ -16,6 +17,13 @@ public:
 
     AudioPlayer(const AudioPlayer&) = delete;
     AudioPlayer& operator=(const AudioPlayer&) = delete;
+
+    /// Names of the playback devices the audio backends report.
+    static std::vector<std::string> outputDevices();
+    /// Output device to open on the next start. Empty = system default. Takes effect when the device is next opened.
+    void setOutputDevice(const std::string& name) { m_deviceName = name; }
+    /// Rendered audio required before streaming playback starts (see kDefaultStreamPrimeSec).
+    void setStreamPrimeSec(double sec) { m_streamPrimeSec = sec; }
 
     bool playBuffer(std::vector<float> samples, int sampleRate, int channels = 1);
     bool startStream(int sampleRate, int channels = 1);
@@ -43,7 +51,9 @@ private:
     std::atomic<bool> m_streamOpen{false};
     /// Streaming holds silence and does not advance the cursor until `m_primeFrames` are
     /// rendered, and again after each underrun, so the audio never loses its timing.
-    static constexpr double kStreamPrimeSec = 1.5; ///< Rendered audio required before playback starts
+    static constexpr double kDefaultStreamPrimeSec = 1.5;
+    double m_streamPrimeSec = kDefaultStreamPrimeSec;
+    std::string m_deviceName;
     std::atomic<bool> m_primed{false};
     size_t m_primeFrames = 0;
     int m_sampleRate = 44100;

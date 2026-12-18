@@ -1,4 +1,10 @@
 #include "ui/MainWindow.hpp"
+#include "core/TempFiles.hpp"
+
+#include "core/UstxParser.hpp"
+#include <QDir>
+#include <QStandardPaths>
+#include <algorithm>
 #include "core/UstParser.hpp"
 #include "core/UstWriter.hpp"
 #include "core/WavFile.hpp"
@@ -9,7 +15,11 @@
 #include <QCoreApplication>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -123,7 +133,8 @@ void MainWindow::pushUndoSnapshot() {
     syncActiveTrackFromRoll();
     if (!sameProjectContent(m_lastCommitted, m_project)) {
         m_undoStack.push_back(m_lastCommitted);
-        if (m_undoStack.size() > kMaxUndoSteps) {
+        const size_t maxSteps = static_cast<size_t>(std::max(16, m_settings.undoSteps));
+        if (m_undoStack.size() > maxSteps) {
             m_undoStack.erase(m_undoStack.begin());
         }
         m_redoStack.clear();
@@ -177,12 +188,110 @@ void MainWindow::onNewProject() {
     statusBar()->showMessage("New project created.");
 }
 
+// Automation curves live beside the .ust in "<name>.ust.curves.json". UST has no field for them,
+// so they are keyed by track index, note start tick and note number. Moving or retyping a note
+// detaches its curves: that is the limit of this sidecar format.
+namespace {
+
+QString curveSidecarPath(const QString& ustPath) {
+    return ustPath + ".curves.json";
+}
+
+QJsonArray curvePointsJson(const std::vector<core::ValuePoint>& pts) {
+    QJsonArray arr;
+    for (const auto& pt : pts) arr.append(QJsonArray{pt.offsetMs, pt.value});
+    return arr;
+}
+
+std::vector<core::ValuePoint> curvePointsFrom(const QJsonValue& v) {
+    std::vector<core::ValuePoint> pts;
+    for (const auto& item : v.toArray()) {
+        const QJsonArray pair = item.toArray();
+        if (pair.size() == 2) pts.push_back(core::ValuePoint{pair[0].toDouble(), pair[1].toDouble()});
+    }
+    return pts;
+}
+
+void writeCurveSidecar(const QString& ustPath, const core::Project& project) {
+    QJsonArray entries;
+    for (size_t t = 0; t < project.tracks.size(); ++t) {
+        for (const auto& n : project.tracks[t].notes) {
+            if (n.intensityCurve.empty() && n.modulationCurve.empty()) continue;
+            QJsonObject o;
+            o["track"] = static_cast<int>(t);
+            o["startTick"] = n.startTick;
+            o["noteNum"] = n.noteNum;
+            if (!n.intensityCurve.empty()) o["intensity"] = curvePointsJson(n.intensityCurve);
+            if (!n.modulationCurve.empty()) o["modulation"] = curvePointsJson(n.modulationCurve);
+            entries.append(o);
+        }
+    }
+    const QString path = curveSidecarPath(ustPath);
+    if (entries.isEmpty()) {
+        QFile::remove(path); // no curves left: a stale sidecar must not bring them back
+        return;
+    }
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        file.write(QJsonDocument(QJsonObject{{"version", 1}, {"notes", entries}}).toJson(QJsonDocument::Indented));
+    }
+}
+
+void readCurveSidecar(const QString& ustPath, core::Project& project) {
+    QFile file(curveSidecarPath(ustPath));
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    for (const auto& entry : doc.object()["notes"].toArray()) {
+        const QJsonObject o = entry.toObject();
+        const int t = o["track"].toInt(-1);
+        if (t < 0 || t >= static_cast<int>(project.tracks.size())) continue;
+        for (auto& n : project.tracks[t].notes) {
+            if (n.startTick != o["startTick"].toInt() || n.noteNum != o["noteNum"].toInt()) continue;
+            n.intensityCurve = curvePointsFrom(o["intensity"]);
+            n.modulationCurve = curvePointsFrom(o["modulation"]);
+            break;
+        }
+    }
+}
+
+} // namespace
+
 void MainWindow::onOpenUst() {
     if (!maybeSaveChanges()) return;
     const QString path = QFileDialog::getOpenFileName(this, "Open .ust File", QString(), "UTAU Sequence (*.ust);;All Files (*)");
     if (!path.isEmpty()) {
         openUstPath(path);
     }
+}
+
+void MainWindow::onImportUstx() {
+    if (!maybeSaveChanges()) return;
+    const QString path = QFileDialog::getOpenFileName(this, "Import OpenUtau Project", QString(),
+                                                      "OpenUtau Project (*.ustx);;All Files (*)");
+    if (path.isEmpty()) return;
+
+    core::UstxImportResult result;
+    std::string error;
+    if (!core::loadUstxFile(path.toStdString(), result, error)) {
+        QMessageBox::warning(this, "Import Failed", QString::fromStdString(error));
+        return;
+    }
+
+    onStop();
+    m_project = std::move(result.project);
+    // An imported project has no .ust file yet, so the next save asks for a location.
+    m_currentUstPath.clear();
+    applyProjectToUi();
+    resetHistory();
+    setDirty(true);
+
+    if (!result.warnings.empty()) {
+        QStringList lines;
+        for (const auto& w : result.warnings) lines << QString::fromStdString(w);
+        QMessageBox::information(this, "Imported with notes",
+                                 "Some features were not imported:\n\n- " + lines.join("\n- "));
+    }
+    statusBar()->showMessage(QString("Imported %1").arg(path));
 }
 
 void MainWindow::openUstPath(const QString& path) {
@@ -197,6 +306,7 @@ void MainWindow::openUstPath(const QString& path) {
     onStop();
     m_currentUstPath = path;
     m_project = core::loadUstFile(path.toStdString());
+    readCurveSidecar(path, m_project);
     applyProjectToUi();
     resetHistory();
 
@@ -218,6 +328,19 @@ void MainWindow::onSaveUst() {
     saveUstToPath(m_currentUstPath);
 }
 
+void MainWindow::onAutosave() {
+    // Recovery copy only: the project path, undo history and dirty flag are left untouched.
+    if (!m_isDirty) return;
+    syncActiveTrackFromRoll();
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/autosave";
+    QDir().mkpath(dir);
+    const QString base = m_currentUstPath.isEmpty() ? QString("Untitled") : QFileInfo(m_currentUstPath).completeBaseName();
+    const QString path = dir + "/" + base + ".recovery.ust";
+    if (core::saveUstFile(path.toStdString(), m_project)) {
+        statusBar()->showMessage(QString("Recovery copy saved: %1").arg(path), 3000);
+    }
+}
+
 void MainWindow::onSaveUstAs() {
     const QString path = QFileDialog::getSaveFileName(this, "Save .ust File", "project.ust", "UTAU Sequence (*.ust)");
     if (!path.isEmpty()) {
@@ -228,6 +351,7 @@ void MainWindow::onSaveUstAs() {
 bool MainWindow::saveUstToPath(const QString& path) {
     syncActiveTrackFromRoll();
     if (core::saveUstFile(path.toStdString(), m_project)) {
+        writeCurveSidecar(path, m_project);
         m_currentUstPath = path;
         m_settings.addRecentProject(path);
         m_settings.save();
@@ -305,7 +429,7 @@ void MainWindow::onRedo() {
 }
 
 namespace {
-std::filesystem::path pluginCacheDir() { return std::filesystem::temp_directory_path() / "utau_rt_cache"; }
+std::filesystem::path pluginCacheDir() { return core::userCacheDir() / "plugin-cache"; }
 
 std::uint64_t directorySize(const std::filesystem::path& dir) {
     std::uint64_t total = 0;

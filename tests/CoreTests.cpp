@@ -12,11 +12,18 @@
 #include "core/UstWriter.hpp"
 #include "core/UtauPitchCodec.hpp"
 #include "core/UtauPlugin.hpp"
+#include "core/Vibrato.hpp"
+#include "core/TempFiles.hpp"
+#include "core/UstxParser.hpp"
 #include "core/WavFile.hpp"
 
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <numeric>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -132,6 +139,33 @@ utau::core::Project makeSequenceProject(double tempo, int lengthTicks,
         tick += lengthTicks;
     }
     return proj;
+}
+
+} // namespace
+
+namespace {
+
+// Writes an executable /bin/sh script for the external-tool tests below.
+std::string writeScript(const QTemporaryDir& dir, const char* name, const std::string& body) {
+    const std::string path = dir.filePath(name).toStdString();
+    {
+        std::ofstream out(path);
+        out << "#!/bin/sh\n" << body;
+    }
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    return path;
+}
+
+// Fails the tool (exit 3) unless the file it was handed sits in a 0700 directory.
+constexpr const char* kRequirePrivateDir =
+    "d=$(dirname \"$TARGET\"); [ \"$(stat -c %a \"$d\")\" = 700 ] || exit 3\n";
+
+bool privateDirHasPrefix(const std::string& prefix) {
+    std::error_code ec;
+    for (const auto& e : std::filesystem::directory_iterator(utau::core::privateTempDir(), ec)) {
+        if (e.path().filename().string().rfind(prefix, 0) == 0) return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -277,6 +311,372 @@ private slots:
             psolaPeak = std::max(psolaPeak, std::abs(s));
         }
         QVERIFY(psolaPeak > 0.01f);
+    }
+
+    void testStretchLimitDelegatesToTainah() {
+        // A real recorded vowel (demo voicebank) asked to fill 1.5 s is a ~2.7x stretch, well past a
+        // 1.2x ceiling. A synthetic sine is not used: Tainah cannot analyse it, so both paths would
+        // fall back to PSOLA and the comparison would prove nothing.
+        utau::core::WavData wav;
+        std::string wavErr;
+        QVERIFY(utau::core::loadWavFile("/home/saturno/utau-rt/cantores/demo_vb/a.wav", wav, &wavErr));
+        utau::core::OtoEntry oto;
+        oto.wavFile = "a.wav";
+        oto.alias = "a";
+        oto.offsetMs = 15.0;
+        oto.consonantMs = 45.0;
+        oto.cutoffMs = -480.0;
+        oto.preutteranceMs = 20.0;
+        oto.overlapMs = 10.0;
+
+        utau::audio::ResampleRequest req;
+        req.wav = std::make_shared<utau::core::WavData>(wav);
+        req.frq = std::make_shared<utau::core::FrqData>(utau::core::generateFrq(wav));
+        req.oto = oto;
+        req.targetNoteNum = 69;
+        req.durationMs = 1500.0;
+        req.outSampleRate = 44100;
+
+        utau::audio::TainahResampler tainah;
+        const std::vector<float> reference = tainah.resample(req);
+        QVERIFY(reference.size() > 10000);
+
+        utau::audio::BuiltinResampler psola;
+        req.maxStretch = 1.2;
+        const std::vector<float> limited = psola.resample(req);
+        // One whole-vector comparison: a QCOMPARE per sample is too slow for ~66k samples.
+        QVERIFY(limited == reference);
+
+        // Without a ceiling the PSOLA path is used, so the output differs from Tainah.
+        req.maxStretch = 0.0;
+        const std::vector<float> unlimited = psola.resample(req);
+        QVERIFY(unlimited != reference);
+    }
+
+    void testMinCrossfadeKnobChangesOverlap() {
+        // The automatic crossfade between adjacent notes must follow the minimum-crossfade setting.
+        const std::string viictorDir = "/home/saturno/utau-rt/cantores/VIICTOR -basic- STUDIO";
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(viictorDir, vb));
+
+        utau::core::Project proj;
+        proj.tempo = 120.0;
+        utau::core::Note a;
+        a.id = 1; a.startTick = 0; a.lengthTicks = 960; a.noteNum = 60; a.lyric = "- あ";
+        utau::core::Note b;
+        b.id = 2; b.startTick = 960; b.lengthTicks = 960; b.noteNum = 62; b.lyric = "- い";
+        proj.activeTrack().notes = {a, b};
+
+        auto crossfadeFor = [&](double minMs) {
+            utau::audio::SynthEngine synth;
+            synth.setMinCrossfadeMs(minMs);
+            const auto timings = synth.computeNoteTimings(proj, proj.activeTrack().notes, cache);
+            if (timings.size() != 2) return -1.0;
+            return timings[1].crossfadeInSec;
+        };
+        const double low = crossfadeFor(5.0);
+        const double high = crossfadeFor(90.0);
+        QVERIFY(low >= 0.0 && high >= 0.0);
+        QVERIFY2(high > low + 1e-6,
+                 qPrintable(QString("crossfade low %1 s, high %2 s").arg(low).arg(high)));
+    }
+
+    void testVibratoVolumeLinkFollowsOpenUtau() {
+        // OpenUtau: volLink 100% gives gain 1.2..0.2 over the vibrato; 0% leaves volume unchanged.
+        utau::core::Note n;
+        n.vibratoLengthPct = 100.0;
+        n.vibratoPeriodMs = 200.0;
+        n.vibratoDepthCents = 40.0;
+        n.vbrFadeInPct = 0.0;
+        n.vbrFadeOutPct = 0.0;
+        const double dur = 1.0;
+        double lo = 9.0, hi = -9.0;
+        for (int i = 1; i < 1000; ++i) {
+            const double g = utau::core::evaluateVibrato(n, i * 0.001, dur).gain;
+            lo = std::min(lo, g);
+            hi = std::max(hi, g);
+        }
+        n.vibratoVolLinkPct = 100.0;
+        lo = 9.0; hi = -9.0;
+        for (int i = 1; i < 1000; ++i) {
+            const double g = utau::core::evaluateVibrato(n, i * 0.001, dur).gain;
+            lo = std::min(lo, g);
+            hi = std::max(hi, g);
+        }
+        QVERIFY2(lo > 0.19 && lo < 0.25, qPrintable(QString("min gain %1").arg(lo)));
+        QVERIFY2(hi > 1.15 && hi < 1.21, qPrintable(QString("max gain %1").arg(hi)));
+
+        // Outside the vibrato span (before the note's tail) nothing changes.
+        n.vibratoLengthPct = 20.0;
+        const auto before = utau::core::evaluateVibrato(n, 0.1, dur);
+        QCOMPARE(before.pitchCents, 0.0);
+        QCOMPARE(before.gain, 1.0);
+
+        // Volume link 0 keeps the volume untouched even with pitch vibrato on.
+        n.vibratoVolLinkPct = 0.0;
+        n.vibratoLengthPct = 100.0;
+        for (int i = 1; i < 100; ++i) {
+            QCOMPARE(utau::core::evaluateVibrato(n, i * 0.01, dur).gain, 1.0);
+        }
+    }
+
+    void testUstxImportMapsNotesAndVibrato() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string path = dir.filePath("sample.ustx").toStdString();
+        {
+            std::ofstream out(path);
+            out << "name: Sample\n"
+                   "tempos:\n- position: 0\n  bpm: 150\n"
+                   // Key spelling as OpenUtau writes it (snake_case, flow-style vibrato).
+                   "tracks:\n- track_name: Lead\n- track_name: Harmony\n"
+                   "voice_parts:\n"
+                   "- name: P\n  track_no: 1\n  position: 960\n  notes:\n"
+                   "  - position: 0\n    duration: 480\n    tone: 62\n    lyric: ka\n"
+                   "    pitch:\n      data:\n      - {x: -25, y: 0, shape: io}\n      - {x: 25, y: 0, shape: io}\n"
+                   "    vibrato: {length: 50, period: 175, depth: 30, in: 10, out: 20, shift: 5, drift: -10, vol_link: 40}\n"
+                   "    tuning: 0\n"
+                   "  - position: 480\n    duration: 480\n    tone: 64\n    lyric: a\n"
+                   "    pitch:\n      data:\n      - {x: -25, y: -50, shape: io}\n      - {x: 25, y: 0, shape: io}\n";
+        }
+        utau::core::UstxImportResult result;
+        std::string error;
+        QVERIFY2(utau::core::loadUstxFile(path, result, error), error.c_str());
+        QCOMPARE(result.project.name, std::string("Sample"));
+        QCOMPARE(result.project.tempo, 150.0);
+        QCOMPARE(result.project.tracks.size(), size_t(2));
+        QCOMPARE(result.project.tracks[1].name, std::string("Harmony"));
+        QVERIFY(result.project.tracks[0].notes.empty());
+        const auto& notes = result.project.tracks[1].notes; // track_no: 1
+        QCOMPARE(notes.size(), size_t(2));
+        // Part position is added to each note position.
+        QCOMPARE(notes[0].startTick, 960);
+        QCOMPARE(notes[1].startTick, 1440);
+        QCOMPARE(notes[0].noteNum, 62);
+        QCOMPARE(notes[0].lyric, std::string("ka"));
+        QCOMPARE(notes[0].vibratoLengthPct, 50.0);
+        QCOMPARE(notes[0].vibratoPeriodMs, 175.0);
+        QCOMPARE(notes[0].vibratoDepthCents, 30.0);
+        QCOMPARE(notes[0].vbrFadeInPct, 10.0);
+        QCOMPARE(notes[0].vbrFadeOutPct, 20.0);
+        QCOMPARE(notes[0].vbrPhasePct, 5.0);
+        QCOMPARE(notes[0].vbrPitchOffsetPct, -10.0);
+        QCOMPARE(notes[0].vibratoVolLinkPct, 40.0);
+        // Pitch points become Mode2 points: PBS = first point, then widths and 10-cent offsets.
+        QCOMPARE(notes[0].pbsTimeMs, -25.0);
+        QCOMPARE(notes[0].pbsPitchSemis, 0.0); // first note: nothing to snap to
+        QCOMPARE(notes[0].pitchPoints.size(), size_t(1));
+        QCOMPARE(notes[0].pitchPoints[0].widthMs, 50.0);
+        QCOMPARE(notes[0].pitchPoints[0].pitchOffsetSemis, 0.0);
+        QVERIFY(notes[0].pitchPoints[0].curveType == utau::core::PitchCurveType::S);
+        // snap_first recomputes the stored -50: it starts from the previous note (62 - 64 = -2).
+        QCOMPARE(notes[1].pbsPitchSemis, -2.0);
+        // Pitch is imported, so it is not listed as lost.
+        for (const auto& w : result.warnings) QVERIFY(w.find("Pitch") == std::string::npos);
+
+        const std::string bad = dir.filePath("bad.ustx").toStdString();
+        {
+            std::ofstream out(bad);
+            out << "this: is: not: [valid yaml";
+        }
+        utau::core::UstxImportResult badResult;
+        QVERIFY(!utau::core::loadUstxFile(bad, badResult, error));
+        QVERIFY(!error.empty());
+    }
+
+    void testVibratoVolumeLinkChangesRenderedAudio() {
+        // Same note, same voice: only the volume link differs. The envelope must ripple with it.
+        const std::string vbDir = "/home/saturno/utau-rt/cantores/demo_vb";
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(vbDir, vb));
+
+        auto renderWith = [&](double volLink) {
+            utau::core::Project proj;
+            proj.tempo = 120.0;
+            utau::core::Note n;
+            n.id = 1; n.startTick = 0; n.lengthTicks = 1920; n.noteNum = 64; n.lyric = "a";
+            n.vibratoLengthPct = 100.0;
+            n.vibratoPeriodMs = 200.0;
+            n.vibratoDepthCents = 40.0;
+            n.vbrFadeInPct = 0.0;
+            n.vbrFadeOutPct = 0.0;
+            n.vibratoVolLinkPct = volLink;
+            proj.activeTrack().notes = {n};
+            utau::audio::SynthEngine synth;
+            return renderMono(synth, proj, cache);
+        };
+        // Envelope ripple: spread of the peak over 50 ms windows, relative to the mean.
+        auto ripple = [](const utau::audio::RenderResult& r) {
+            const size_t win = static_cast<size_t>(r.sampleRate / 20);
+            std::vector<double> peaks;
+            for (size_t i = win * 4; i + win < r.samples.size() - win * 4; i += win) {
+                float p = 0.0f;
+                for (size_t k = i; k < i + win; ++k) p = std::max(p, std::abs(r.samples[k]));
+                peaks.push_back(p);
+            }
+            if (peaks.size() < 4) return 0.0;
+            const double mean = std::accumulate(peaks.begin(), peaks.end(), 0.0) / double(peaks.size());
+            double var = 0.0;
+            for (double p : peaks) var += (p - mean) * (p - mean);
+            return std::sqrt(var / double(peaks.size())) / std::max(1e-9, mean);
+        };
+        const double flat = ripple(renderWith(0.0));
+        const double linked = ripple(renderWith(100.0));
+        QVERIFY2(linked > flat + 0.05,
+                 qPrintable(QString("ripple flat %1 linked %2").arg(flat).arg(linked)));
+    }
+
+    void testPrivateTempFilesAreOwnerOnly() {
+        // Files exchanged with resamplers, wavtools and plugins must not be predictable or
+        // reachable by other users: one 0700 directory per process, unique names inside it.
+        const auto dir = utau::core::privateTempDir();
+        QVERIFY(!dir.empty());
+        QVERIFY(std::filesystem::is_directory(dir));
+        const auto perms = std::filesystem::status(dir).permissions();
+        QVERIFY((perms & std::filesystem::perms::all) == std::filesystem::perms::owner_all);
+        QVERIFY(utau::core::privateTempDir() == dir); // stable for the process
+
+        const auto a = utau::core::uniqueTempPath("resamp_", ".wav");
+        const auto b = utau::core::uniqueTempPath("resamp_", ".wav");
+        QVERIFY(a != b);
+        QVERIFY(a.parent_path() == dir);
+        QVERIFY(a.extension() == ".wav");
+    }
+
+    void testExternalResamplerUsesPrivateTempFile() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // UTAU resampler CLI: <in.wav> <out.wav> ...; this one just copies its input.
+        const std::string script = writeScript(dir, "resampler.sh",
+            std::string("TARGET=\"$2\"\n") + kRequirePrivateDir + "cp \"$1\" \"$2\"\n");
+        const std::string wav = "/home/saturno/utau-rt/cantores/demo_vb/a.wav";
+        utau::core::WavData ref;
+        QVERIFY(utau::core::loadWavFile(wav, ref));
+
+        utau::audio::ResampleRequest req;
+        req.wavPath = wav;
+        req.targetNoteNum = 60;
+        req.durationMs = 500.0;
+        req.tempo = 120.0;
+        const auto out = utau::audio::ExternalResampler(script).resample(req);
+        QCOMPARE(out.size(), ref.samples.size()); // the tool ran and its output was read back
+        QVERIFY(!privateDirHasPrefix("resamp_")); // and its scratch file was removed
+    }
+
+    void testExternalWavtoolUsesPrivateTempFiles() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string marker = dir.filePath("ran").toStdString();
+        // UTAU wavtool CLI: <out.wav> <in.wav> ...; this one passes the input through.
+        const std::string script = writeScript(dir, "wavtool.sh",
+            std::string("TARGET=\"$1\"\n") + kRequirePrivateDir +
+            "TARGET=\"$2\"\n" + kRequirePrivateDir + "cp \"$2\" \"$1\" && touch \"" + marker + "\"\n");
+
+        utau::audio::WavtoolSegment seg;
+        seg.audio.resize(4410);
+        for (size_t i = 0; i < seg.audio.size(); ++i) seg.audio[i] = 0.5f * std::sin(0.06f * float(i));
+        seg.durationSec = 0.1;
+        std::vector<float> mix;
+        size_t prevEnd = 0;
+        utau::audio::ExternalWavtool(script).appendSegment(mix, prevEnd, 44100, seg);
+        QVERIFY(std::filesystem::exists(marker));
+        QVERIFY(!mix.empty());
+        QVERIFY(!privateDirHasPrefix("wt_"));
+    }
+
+    void testPluginRunsOnPrivateExchangeFile() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        // The plugin edits the exchange .ust in place, as UTAU plugins do.
+        const std::string script = writeScript(dir, "plugin.sh",
+            std::string("TARGET=\"$1\"\n") + kRequirePrivateDir + "sed -i 's/^Lyric=a/Lyric=ka/' \"$1\"\n");
+
+        utau::core::Project proj;
+        utau::core::Note n;
+        n.id = 1; n.startTick = 0; n.lengthTicks = 480; n.noteNum = 60; n.lyric = "a";
+        std::vector<utau::core::Note> notes{n};
+        const std::vector<size_t> targets{0};
+        const auto exchange = utau::core::uniqueTempPath("plugin_", ".ust");
+        QVERIFY(!exchange.empty());
+        std::string err;
+        QVERIFY2(utau::core::writePluginTempUst(exchange.string(), proj, notes, targets, "", dir.path().toStdString(),
+                                                "1.2", &err), err.c_str());
+        utau::core::UtauPluginInfo plugin;
+        plugin.name = "test";
+        plugin.execute = script;
+        plugin.pluginDir = dir.path().toStdString();
+        QVERIFY2(utau::core::executeUtauPlugin(plugin, exchange.string(), &err), err.c_str());
+        QVERIFY2(utau::core::applyPluginTempUst(exchange.string(), notes, targets, &err), err.c_str());
+        QCOMPARE(notes[0].lyric, std::string("ka"));
+        std::error_code ec;
+        std::filesystem::remove(exchange, ec);
+    }
+
+    void testVibratoCentsOnProjectTimeline() {
+        // Shared by the synth and the piano roll: timeline seconds in, vibrato cents out.
+        utau::core::Note n;
+        n.startTick = 480;   // one beat = 0.5 s at 120 BPM
+        n.lengthTicks = 480; // 0.5 s
+        n.vibratoLengthPct = 100.0;
+        n.vibratoPeriodMs = 100.0;
+        n.vibratoDepthCents = 50.0;
+        n.vbrFadeInPct = 0.0;
+        n.vbrFadeOutPct = 0.0;
+        // A quarter period into the vibrato the sine peaks at full depth.
+        QVERIFY(std::abs(utau::core::vibratoCentsAtTime(n, 0.5 + 0.025, 120.0) - 50.0) < 1e-6);
+        QVERIFY(std::abs(utau::core::vibratoCentsAtTime(n, 0.5 + 0.075, 120.0) + 50.0) < 1e-6);
+        // Before the note there is no vibrato.
+        QCOMPARE(utau::core::vibratoCentsAtTime(n, 0.4, 120.0), 0.0);
+        // A note-level tempo override moves the note on the timeline.
+        n.tempoOverride = 60.0; // now starts at 1.0 s
+        QCOMPARE(utau::core::vibratoCentsAtTime(n, 0.5 + 0.025, 60.0), 0.0);
+        QVERIFY(std::abs(utau::core::vibratoCentsAtTime(n, 1.0 + 0.025, 60.0) - 50.0) < 1e-6);
+    }
+
+    void testEngineKnobsAreClamped() {
+        utau::audio::SynthEngine synth;
+        synth.setMaxPsolaStretch(-1.0);
+        QCOMPARE(synth.maxPsolaStretch(), 0.0);
+        synth.setMaxPsolaStretch(2.0);
+        QCOMPARE(synth.maxPsolaStretch(), 2.0);
+        synth.setMinCrossfadeMs(1.0);
+        QCOMPARE(synth.minCrossfadeMs(), 5.0);
+        synth.setMinCrossfadeMs(45.0);
+        QCOMPARE(synth.minCrossfadeMs(), 45.0);
+    }
+
+    void testFrqRejectsOverflowingFrameCount() {
+        // 0x0FFFFFFF frames * 16 bytes wraps int32 to a small value; the loader must still reject it.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const std::string path = dir.filePath("hostile.frq").toStdString();
+        std::vector<char> bytes(40, 0);
+        std::memcpy(bytes.data(), "FREQ0003", 8);
+        const int32_t sampling = 5;
+        const int32_t frames = 0x0FFFFFFF;
+        std::memcpy(bytes.data() + 8, &sampling, sizeof(sampling));
+        std::memcpy(bytes.data() + 36, &frames, sizeof(frames));
+        {
+            std::ofstream out(path, std::ios::binary);
+            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        }
+        utau::core::FrqData data;
+        QVERIFY(!utau::core::loadFrqFile(path, data));
+        QVERIFY(data.f0.empty());
+    }
+
+    void testVoicebankWavPathsStayInsideFolder() {
+        // The file exists one level above the voicebank root: an oto.ini must not be able to reach it.
+        const std::string vbDir = "/home/saturno/utau-rt/cantores/demo_vb";
+        const std::string outside = "../VIICTOR -basic- STUDIO/Voices/a_a_i_a_u.wav";
+        utau::core::Voicebank vb;
+        utau::audio::VoicebankCache cache;
+        QVERIFY(cache.loadDirectory(vbDir, vb));
+        QVERIFY(cache.getWav(outside) == nullptr);
+        QVERIFY(cache.getWav("/home/saturno/utau-rt/cantores/VIICTOR_LEXUS/F4/oto.ini") == nullptr);
+        QVERIFY(cache.getWav("a.wav") != nullptr); // normal voicebank files still load
     }
 
     void testPitchCurveFlagsAndOtoSave() {

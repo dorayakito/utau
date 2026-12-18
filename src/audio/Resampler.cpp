@@ -1,3 +1,5 @@
+#include "audio/DspUtils.hpp"
+#include "core/TempFiles.hpp"
 #include "audio/Resampler.hpp"
 #include "audio/Wavtool.hpp"
 #include "core/PitchCurve.hpp"
@@ -24,6 +26,48 @@ struct EffectiveOtoParams {
     double effCutoffMs = 0.0;
 };
 
+/// Intensity as a gain over the output timeline: the note's scalar, or its automation curve
+/// (linear between points, held at the ends). Gain 1.0 = intensity 100.
+class IntensityGain {
+public:
+    explicit IntensityGain(const ResampleRequest& req) : m_req(req) {}
+
+    /// Gain for output sample `index` at `sampleRate`.
+    double at(size_t index, int sampleRate) {
+        const auto& pts = m_req.intensityCurve;
+        if (pts.empty()) return std::clamp(m_req.intensity / 100.0, 0.0, 2.0);
+        const double noteMs = static_cast<double>(index) * 1000.0 / std::max(1, sampleRate) + m_req.curveOffsetMs;
+        while (m_next < pts.size() && pts[m_next].offsetMs <= noteMs) ++m_next;
+        double value;
+        if (m_next == 0) {
+            value = pts.front().value;
+        } else if (m_next >= pts.size()) {
+            value = pts.back().value;
+        } else {
+            const auto& a = pts[m_next - 1];
+            const auto& b = pts[m_next];
+            const double f = (noteMs - a.offsetMs) / std::max(1e-6, b.offsetMs - a.offsetMs);
+            value = a.value + (b.value - a.value) * std::clamp(f, 0.0, 1.0);
+        }
+        return std::clamp(value / 100.0, 0.0, 2.0);
+    }
+
+private:
+    const ResampleRequest& m_req;
+    size_t m_next = 0;
+};
+
+/// Modulation automation in the renderer's timeline (ms from the request start), 0..100.
+std::vector<lt_curve_point> modulationCurveForRender(const ResampleRequest& req) {
+    std::vector<lt_curve_point> out;
+    for (const auto& pt : req.modulationCurve) {
+        const double t = pt.offsetMs - req.curveOffsetMs;
+        if (!out.empty() && t <= out.back().time_ms) continue;
+        out.push_back(lt_curve_point{t, std::clamp(pt.value, 0.0, 100.0)});
+    }
+    return out;
+}
+
 EffectiveOtoParams computeEffectiveOto(
     const core::OtoEntry& oto, double rawStpMs, size_t sampleCount, int sampleRate) {
     const double wavDurMs = static_cast<double>(sampleCount) * 1000.0 / std::max(1, sampleRate);
@@ -48,15 +92,6 @@ EffectiveOtoParams computeEffectiveOto(
     eff.effConsonantMs = std::max(0.0, oto.consonantMs - effStpMs);
     eff.effCutoffMs = (oto.cutoffMs < 0.0) ? -(origEndMs - eff.effOffsetMs) : oto.cutoffMs;
     return eff;
-}
-
-double midiToFreq(double noteNum) {
-    return 440.0 * std::pow(2.0, (noteNum - 69.0) / 12.0);
-}
-
-float nextNoise(uint32_t& state) {
-    state = state * 1664525u + 1013904223u;
-    return (static_cast<float>(state >> 8) / 8388608.0f) - 1.0f;
 }
 
 double samplePitchCurveCents(const std::vector<int>& curve, double timeMs) {
@@ -147,6 +182,11 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
         ? core::getFlagValue(req.flags, 'M', static_cast<double>(req.modulation))
         : static_cast<double>(req.modulation);
     opts.modulation_depth = std::clamp(modDepth, 0.0, 100.0);
+    const std::vector<lt_curve_point> modCurve = modulationCurveForRender(req);
+    if (!modCurve.empty()) {
+        opts.modulation_curve = modCurve.data();
+        opts.modulation_curve_count = static_cast<uint32_t>(modCurve.size());
+    }
     opts.deesser = std::clamp(core::getFlagValue(req.flags, 's', 0.0), 0.0, 100.0);
     opts.growl = std::clamp(core::getFlagValue(req.flags, 'G', 0.0), 0.0, 100.0);
     opts.saturation = std::clamp(core::getFlagValue(req.flags, 'U', 0.0), -100.0, 100.0);
@@ -160,15 +200,19 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
 
     if (lt_render(&opts, &pcm, &err) != 0 || !pcm.samples || pcm.length == 0) {
         lt_pcm_free(&pcm);
-        return BuiltinResampler().resample(req);
+        // Fall back to PSOLA without the stretch ceiling: with it, PSOLA would delegate straight
+        // back to this function and recurse forever (BuiltinResampler -> Tainah -> BuiltinResampler).
+        ResampleRequest unlimited = req;
+        unlimited.maxStretch = 0.0;
+        return BuiltinResampler().resample(unlimited);
     }
 
-    const double gain = std::clamp(req.intensity / 100.0, 0.0, 2.0);
+    IntensityGain intensity(req);
     std::vector<float> out;
     if (static_cast<int>(pcm.sample_rate) == req.outSampleRate || pcm.sample_rate == 0) {
         out.resize(static_cast<size_t>(pcm.length));
         for (size_t i = 0; i < out.size(); ++i) {
-            out[i] = static_cast<float>(std::clamp(pcm.samples[i] * gain, -0.98, 0.98));
+            out[i] = static_cast<float>(std::clamp(pcm.samples[i] * intensity.at(i, req.outSampleRate), -0.98, 0.98));
         }
     } else {
         const double ratio = static_cast<double>(pcm.sample_rate) / req.outSampleRate;
@@ -181,7 +225,7 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
             const size_t i1 = std::min(static_cast<size_t>(pcm.length - 1), i0 + 1);
             const double f = src - i0;
             const double s = pcm.samples[i0] * (1.0 - f) + pcm.samples[i1] * f;
-            out[i] = static_cast<float>(std::clamp(s * gain, -0.98, 0.98));
+            out[i] = static_cast<float>(std::clamp(s * intensity.at(i, req.outSampleRate), -0.98, 0.98));
         }
     }
 
@@ -256,6 +300,11 @@ std::vector<float> BuiltinResampler::resample(const ResampleRequest& req) const 
     const double vowelAvail = cutoffIdx - consonantEnd;
     const double vowelNeeded = std::max(1.0, double(outLenSrc) - consLenOut);
     const double vowelRate = (vowelAvail > 0.0) ? std::min(1.0, vowelAvail / vowelNeeded) : 0.0; // stretch only when needed
+    // Heavy stretch makes PSOLA re-read the same grains, which is audible as graininess.
+    if (req.maxStretch > 0.0 && vowelRate * req.maxStretch < 1.0) {
+        TainahResampler tainah;
+        return tainah.resample(req);
+    }
     auto srcPosAt = [&](double t) -> double {
         if (t < consLenOut) return offsetIdx + t / velScale;
         return std::min(cutoffIdx - 1.0, consonantEnd + (t - consLenOut) * vowelRate);
@@ -336,12 +385,12 @@ std::vector<float> BuiltinResampler::resample(const ResampleRequest& req) const 
         out[i] = static_cast<float>(y[i0] * (1.0 - fr) + y[i1] * fr);
     }
 
-    const double gain = std::clamp(req.intensity / 100.0, 0.0, 2.0);
+    IntensityGain intensity(req);
     const double breathMix = std::clamp(flags.breathiness / 100.0, 0.0, 1.0) * 0.15;
     uint32_t rng = 0x9E3779B9u;
     for (size_t i = 0; i < outCount; ++i) {
         const double sample = out[i] + nextNoise(rng) * breathMix * std::abs(out[i]);
-        out[i] = static_cast<float>(std::clamp(sample * gain, -0.98, 0.98));
+        out[i] = static_cast<float>(std::clamp(sample * intensity.at(i, req.outSampleRate), -0.98, 0.98));
     }
     return out;
 }
@@ -357,8 +406,8 @@ std::vector<float> ExternalResampler::resample(const ResampleRequest& req) const
     if (m_executablePath.empty() || req.wavPath.empty()) return {};
 
     namespace fs = std::filesystem;
-    const fs::path tempOut = fs::temp_directory_path() /
-        ("utau_rt_resamp_" + std::to_string(getpid()) + "_" + std::to_string(req.targetNoteNum) + ".wav");
+    const fs::path tempOut = core::uniqueTempPath("resamp_", ".wav");
+    if (tempOut.empty()) return {};
 
     EffectiveOtoParams eff{};
     if (req.wav && !req.wav->samples.empty() && req.wav->sampleRate > 0) {

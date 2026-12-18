@@ -135,7 +135,8 @@ bool loadFrqFile(const std::string& filePath, FrqData& out) {
     out.averageF0 = readF64(bytes.data() + 12);
     // bytes 20..35 are 16-byte reserved comment/empty block
     const int32_t frameCount = readI32(bytes.data() + 36);
-    if (frameCount < 0 || static_cast<size_t>(40 + frameCount * 16) > bytes.size()) {
+    // 64-bit arithmetic: a hostile frame count would overflow int32 and slip past the size check.
+    if (frameCount < 0 || 40 + static_cast<int64_t>(frameCount) * 16 > static_cast<int64_t>(bytes.size())) {
         return false;
     }
 

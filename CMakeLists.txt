@@ -15,6 +15,22 @@ if(UTAU_HAS_IPO AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
 endif()
 
+# yaml-cpp reads USTX (OpenUtau) projects. Pinned release, fetched at configure time.
+include(FetchContent)
+# yaml-cpp 0.8.0 still declares an old cmake_minimum_required; accept it for this dependency only.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(YAML_CPP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
+set(YAML_CPP_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(yaml-cpp
+    GIT_REPOSITORY https://github.com/jbeder/yaml-cpp.git
+    GIT_TAG 0.8.0
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(yaml-cpp)
+# yaml-cpp 0.8.0 uses uint16_t without <cstdint>, which newer GCC no longer pulls in transitively.
+target_compile_options(yaml-cpp PRIVATE -include cstdint)
+
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
@@ -74,6 +90,10 @@ add_library(utau_core STATIC
     src/core/PrefixMap.hpp
     src/core/StringUtils.hpp
     src/core/UstParser.cpp
+    src/core/TempFiles.cpp
+    src/core/TempFiles.hpp
+    src/core/UstxParser.cpp
+    src/core/UstxParser.hpp
     src/core/UstParser.hpp
     src/core/UstWriter.cpp
     src/core/UstWriter.hpp
@@ -88,6 +108,7 @@ add_library(utau_core STATIC
 target_include_directories(utau_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
+target_link_libraries(utau_core PUBLIC yaml-cpp::yaml-cpp)
 
 target_compile_options(utau_core PRIVATE
     -Wall -Wextra -Wpedantic
@@ -97,9 +118,13 @@ target_compile_options(utau_core PRIVATE
 add_library(utau_audio STATIC
     src/audio/AudioPlayer.cpp
     src/audio/AudioPlayer.hpp
+    src/audio/DspUtils.hpp
     src/audio/Resampler.cpp
     src/audio/Resampler.hpp
     src/audio/SynthEngine.cpp
+    src/audio/SynthFallback.cpp
+    src/audio/SynthInternal.hpp
+    src/audio/SynthSchedule.cpp
     src/audio/SynthEngine.hpp
     src/audio/VoicebankCache.cpp
     src/audio/VoicebankCache.hpp
@@ -131,10 +156,15 @@ add_executable(utau-rt
     src/ui/MainWindow.cpp
     src/ui/MainWindow.hpp
     src/ui/MainWindowLayers.cpp
+    src/ui/MainWindowPlugins.cpp
+    src/ui/MainWindowVoicebank.cpp
     src/ui/MainWindowProject.cpp
     src/ui/MainWindowSetup.cpp
     src/ui/OtoEditorWidget.cpp
     src/ui/OtoEditorWidget.hpp
+    src/ui/PianoRollEnvelope.cpp
+    src/ui/PianoRollInput.cpp
+    src/ui/PianoRollPaint.cpp
     src/ui/PianoRollWidget.cpp
     src/ui/RenderProgressOverlay.cpp
     src/ui/RenderProgressOverlay.hpp

@@ -20,12 +20,20 @@ struct ResampleRequest {
     int velocity = 100;
     int intensity = 100;
     int modulation = 0;
+    /// Automation from the note: points are on the note timeline. `curveOffsetMs` maps the
+    /// request's time 0 onto it (request time + curveOffsetMs = note time).
+    std::vector<core::ValuePoint> intensityCurve;
+    std::vector<core::ValuePoint> modulationCurve;
+    double curveOffsetMs = 0.0;
     std::string flags;
     double tempo = 120.0;
     double stpMs = 0.0;
     std::vector<int> pitchCurveCents; ///< 5ms step pitch offsets relative to targetNoteNum
     int outSampleRate = 44100;
     int f0Method = 2; ///< 1 = Harvest (accurate), 2 = DIO (fast)
+    /// Largest stretch the PSOLA resampler may apply to a vowel (1.5 = 1.5x slower than recorded).
+    /// Beyond it, BuiltinResampler delegates to Tainah. 0 = no limit.
+    double maxStretch = 0.0;
 };
 
 class IResampler {

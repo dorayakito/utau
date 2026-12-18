@@ -9,7 +9,46 @@ namespace utau::audio {
 struct AudioPlayer::Impl {
     ma_device device{};
     bool initialized = false;
+    std::string openedDevice; ///< Device name the open device was created for ("" = default)
 };
+
+namespace {
+
+/// Looks up a playback device by name. Returns false when no device has that name, so the caller
+/// can fall back to the system default instead of failing to play.
+bool findPlaybackDevice(const std::string& name, ma_device_id& outId) {
+    if (name.empty()) return false;
+    ma_context ctx;
+    if (ma_context_init(nullptr, 0, nullptr, &ctx) != MA_SUCCESS) return false;
+    ma_device_info* infos = nullptr;
+    ma_uint32 count = 0;
+    bool found = false;
+    if (ma_context_get_devices(&ctx, &infos, &count, nullptr, nullptr) == MA_SUCCESS) {
+        for (ma_uint32 i = 0; i < count && !found; ++i) {
+            if (name == infos[i].name) {
+                outId = infos[i].id;
+                found = true;
+            }
+        }
+    }
+    ma_context_uninit(&ctx);
+    return found;
+}
+
+} // namespace
+
+std::vector<std::string> AudioPlayer::outputDevices() {
+    std::vector<std::string> names;
+    ma_context ctx;
+    if (ma_context_init(nullptr, 0, nullptr, &ctx) != MA_SUCCESS) return names;
+    ma_device_info* infos = nullptr;
+    ma_uint32 count = 0;
+    if (ma_context_get_devices(&ctx, &infos, &count, nullptr, nullptr) == MA_SUCCESS) {
+        for (ma_uint32 i = 0; i < count; ++i) names.emplace_back(infos[i].name);
+    }
+    ma_context_uninit(&ctx);
+    return names;
+}
 
 void audioCallback(void* pDeviceRaw, void* pOutput, const void* /*pInput*/, unsigned int frameCount) {
     auto* pDevice = static_cast<ma_device*>(pDeviceRaw);
@@ -100,7 +139,8 @@ AudioPlayer::~AudioPlayer() {
 
 bool AudioPlayer::ensureDevice(int sampleRate, int channels) {
     const int ch = std::clamp(channels, 1, 2);
-    if (!m_impl->initialized || m_sampleRate != sampleRate || m_channels != ch) {
+    const bool deviceChanged = m_impl->openedDevice != m_deviceName;
+    if (!m_impl->initialized || m_sampleRate != sampleRate || m_channels != ch || deviceChanged) {
         if (m_impl->initialized) {
             ma_device_uninit(&m_impl->device);
             m_impl->initialized = false;
@@ -112,9 +152,15 @@ bool AudioPlayer::ensureDevice(int sampleRate, int channels) {
         config.dataCallback = reinterpret_cast<ma_device_data_proc>(audioCallback);
         config.pUserData = this;
 
+        // A selected device that is no longer present falls back to the system default.
+        ma_device_id selectedId{};
+        const bool haveId = findPlaybackDevice(m_deviceName, selectedId);
+        if (haveId) config.playback.pDeviceID = &selectedId;
+
         if (ma_device_init(nullptr, &config, &m_impl->device) != MA_SUCCESS) {
             return false;
         }
+        m_impl->openedDevice = m_deviceName;
         m_impl->initialized = true;
         m_sampleRate = sampleRate;
         m_channels = ch;
@@ -151,7 +197,7 @@ bool AudioPlayer::startStream(int sampleRate, int channels) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_streamBuffer.clear();
     }
-    m_primeFrames = static_cast<size_t>(kStreamPrimeSec * sampleRate);
+    m_primeFrames = static_cast<size_t>(m_streamPrimeSec * sampleRate);
     m_primed.store(false, std::memory_order_release);
     m_streaming.store(true, std::memory_order_release);
     m_streamOpen.store(true, std::memory_order_release);

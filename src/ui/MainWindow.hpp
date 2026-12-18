@@ -17,6 +17,7 @@ class QCloseEvent;
 class QComboBox;
 class QDoubleSpinBox;
 class QGroupBox;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -47,8 +48,10 @@ protected:
 private slots:
     void onNewProject();
     void onOpenUst();
+    void onImportUstx();
     void onSaveUst();
     void onSaveUstAs();
+    void onAutosave();
     void onExportWav();
     void onLoadOtoIni();
     void onLoadVoicebankDir();
@@ -72,9 +75,21 @@ private slots:
 
 private:
     void setupMenuBar();
+    void buildFileMenu();
+    void buildEditMenu();
+    void buildViewMenu();
+    void buildToolsMenu();
+    void buildHelpMenu();
     void setupToolBar();
+    void buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1);
+    void buildToolBarRow2(QWidget* headerWidget, QHBoxLayout* row2);
     void setupCentralUi();
+    QWidget* buildLaneBar(QWidget* parent);
+    QWidget* buildSidePanel();
     QGroupBox* createLayersPanel(QWidget* parent);
+    void onLayerContextMenu(const QPoint& pos);
+    void onLayerDoubleClicked(QListWidgetItem* item);
+    bool chooseLayerColor(int idx); ///< Opens the color picker; true if the color changed
     void setupShortcuts();
     void applySettings();
     void loadDemoProject();
@@ -131,6 +146,7 @@ private:
     PianoRollWidget* m_pianoRoll = nullptr;
     OtoEditorWidget* m_otoEditor = nullptr;
     QTimer* m_playTimer = nullptr;
+    QTimer* m_autosaveTimer = nullptr;
     bool m_playing = false;
     int m_playStartTick = 0;
     std::atomic<bool> m_renderCancel{false};
@@ -139,7 +155,6 @@ private:
     RenderProgressOverlay* m_renderOverlay = nullptr;
     QTimer* m_renderBarHideTimer = nullptr;
 
-    static constexpr size_t kMaxUndoSteps = 128;
     std::vector<core::Project> m_undoStack;
     std::vector<core::Project> m_redoStack;
     core::Project m_lastCommitted; ///< Last state recorded in history (diff base for the next step)
@@ -169,6 +184,7 @@ private:
     QDoubleSpinBox* m_vibFadeOutSpin = nullptr;   ///< Fade-out (% of vibrato)
     QDoubleSpinBox* m_vibPhaseSpin = nullptr;     ///< Phase (%)
     QDoubleSpinBox* m_vibOffsetSpin = nullptr;    ///< Pitch offset (% of depth)
+    QDoubleSpinBox* m_vibVolLinkSpin = nullptr;   ///< Volume link (-100..100%, OpenUtau volLink)
     QLineEdit* m_noteFlagsEdit = nullptr;
 
     QListWidget* m_otoList = nullptr;

@@ -8,20 +8,36 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLineEdit;
+class QSpinBox;
 
 namespace utau::ui {
 
 struct AppSettings {
+    // Engine
     int resamplerMode = 0; // 0 = Tainah, 1 = Builtin TD-PSOLA, 2 = External
     QString externalResamplerPath;
     int wavtoolMode = 0;   // 0 = Builtin, 1 = External
     QString externalWavtoolPath;
     int f0Method = 2;      // 2 = DIO (fast), 1 = Harvest (accurate)
+    double maxPsolaStretch = 1.5; ///< PSOLA stretch ceiling; above it the note uses Tainah. 0 = no limit
+    double minCrossfadeMs = 30.0; ///< Minimum automatic crossfade between adjacent notes
+    int noteCacheMb = 128;        ///< Memory budget for rendered notes
+    int diskCacheMb = 300;        ///< Disk budget for the voice analysis cache
+
+    // Audio
+    QString audioDevice;          ///< Output device name; empty = system default
+    double streamPrimeSec = 1.5;  ///< Rendered audio required before playback starts
+
+    // Editor
     double defaultTempo = 120.0;
     QString defaultFlags;
     bool auditionOnClick = true;
     bool followPlayhead = true;
     bool envelopeLink = true;
+    int undoSteps = 128;          ///< Undo history depth
+    int autosaveMinutes = 0;      ///< 0 = autosave off
+
+    // Paths
     QString singersDir;
     QString lastVoicebankDir;
     QStringList recentProjects;
@@ -39,16 +55,36 @@ public:
     AppSettings settings() const;
 
 private:
+    QWidget* buildEngineTab(const AppSettings& current);
+    QWidget* buildAudioTab(const AppSettings& current);
+    QWidget* buildEditorTab(const AppSettings& current);
+    QWidget* buildPathsTab(const AppSettings& current);
+
     AppSettings m_base;
 
+    // Engine
     QComboBox* m_resampCombo = nullptr;
     QLineEdit* m_resampPathEdit = nullptr;
     QComboBox* m_wtCombo = nullptr;
     QLineEdit* m_wtPathEdit = nullptr;
     QComboBox* m_f0Combo = nullptr;
+    QDoubleSpinBox* m_maxStretchSpin = nullptr;
+    QDoubleSpinBox* m_minCrossfadeSpin = nullptr;
+    QSpinBox* m_noteCacheSpin = nullptr;
+    QSpinBox* m_diskCacheSpin = nullptr;
+
+    // Audio
+    QComboBox* m_deviceCombo = nullptr;
+    QDoubleSpinBox* m_primeSpin = nullptr;
+
+    // Editor
     QDoubleSpinBox* m_defaultTempoSpin = nullptr;
     QLineEdit* m_defaultFlagsEdit = nullptr;
     QCheckBox* m_auditionCheck = nullptr;
+    QSpinBox* m_undoSpin = nullptr;
+    QSpinBox* m_autosaveSpin = nullptr;
+
+    // Paths
     QLineEdit* m_singersDirEdit = nullptr;
 };
 

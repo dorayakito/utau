@@ -4,6 +4,7 @@
  *   Licensed under GNU Lesser General Public License v3.0 or later (LGPL-3.0+).
  *   See third_party/wavtool-yawu/COPYING for full license text.
  */
+#include "core/TempFiles.hpp"
 #include "audio/Wavtool.hpp"
 #include "core/PitchCurve.hpp"
 #include "core/WavFile.hpp"
@@ -285,12 +286,10 @@ void ExternalWavtool::appendSegment(std::vector<float>& mixBuffer, size_t& prevE
     namespace fs = std::filesystem;
     if (m_executablePath.empty() || seg.audio.empty()) return;
 
-    const fs::path tmpDir = fs::temp_directory_path();
-    const std::string tag = std::to_string(getpid()) + "_" + std::to_string(seg.startSample);
-    const fs::path inWav = tmpDir / ("utau_rt_wt_in_" + tag + ".wav");
-    const fs::path outWav = tmpDir / ("utau_rt_wt_out_" + tag + ".wav");
+    const fs::path inWav = core::uniqueTempPath("wt_in_", ".wav");
+    const fs::path outWav = core::uniqueTempPath("wt_out_", ".wav");
 
-    if (!core::saveWavFile16(inWav.string(), sampleRate, seg.audio)) {
+    if (inWav.empty() || outWav.empty() || !core::saveWavFile16(inWav.string(), sampleRate, seg.audio)) {
         BuiltinWavtool().appendSegment(mixBuffer, prevEndSample, sampleRate, seg);
         return;
     }

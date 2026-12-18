@@ -55,6 +55,7 @@ void lt_pcm_free(lt_pcm *pcm) {
 
 void lt_cache_clear_memory(void) { clear_memory_cache(); }
 uint64_t lt_cache_disk_usage(void) { return disk_cache_usage(); }
+void lt_cache_set_disk_limit(uint64_t bytes) { set_disk_cache_cap(bytes); }
 void lt_cache_clear_disk(void) {
     clear_memory_cache();
     clear_disk_cache();

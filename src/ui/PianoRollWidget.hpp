@@ -16,7 +16,7 @@ class PianoRollWidget : public QOpenGLWidget {
 
 public:
     enum class EditTool { Select, DrawNote, DrawPitch };
-    enum class ParamMode { Intensity, Velocity, Modulation, Envelope, PitchBend, Flag };
+    enum class ParamMode { Intensity, Velocity, Modulation, Envelope, PitchBend, Flag, Crossfade };
 
     struct GhostTrack {
         std::vector<core::Note> notes;
@@ -133,13 +133,38 @@ private:
     void syncAutoMode2Connections();
     void updateScrollBars();
     void zoomHorizontallyAt(double factor, double anchorX);
+    /// Alt+wheel: changes the row height (notes and keyboard), keeping the pitch under anchorY fixed.
+    void zoomVerticallyAt(double steps, double anchorY);
     void beginInlineLyricEdit(int noteId);
     void commitInlineLyricEdit();
+
+    // mousePressEvent is dispatched to these, one per interaction area / tool.
+    void pressRuler(const QPoint& pos);
+    void pressParamLane(QMouseEvent* event);
+    void pressNoteOrPitchPoint(QMouseEvent* event);
+    void beginDrawPitch(QMouseEvent* event);
+    void beginDrawNote(const QPoint& pos);
+    void showCrossfadeMenu(int xfIdx, const QPoint& pos);
+    void showGridContextMenu(const QPoint& pos);
+    void showPitchPointMenu(core::Note& note, int ptIdx, const QPoint& pos);
+    void showNoteMenu(core::Note& note, const QPoint& pos);
+
+    // mouseMoveEvent is dispatched to these, one per drag mode.
+    void endStaleDrag();
+    void updateHoverCursor(const QPoint& pos);
+    void dragRubberBand(const QPoint& pos);
+    void dragParamLane(const QPoint& pos);
+    void dragFreePitch(const QPoint& pos);
+    void dragNote(const QPoint& pos);
 
     void drawRuler(QPainter& p, const QRect& area);
     void drawKeyboard(QPainter& p, const QRect& area);
     void drawGrid(QPainter& p, const QRect& area);
     void drawNotes(QPainter& p, const QRect& area);
+    void drawEnvelopeLane(QPainter& p, const QRect& area);
+    void drawPitchBendLane(QPainter& p, const QRect& area);
+    void drawFlagLane(QPainter& p, const QRect& area);
+    void drawAutomationLane(QPainter& p, const QRect& area);
     void drawNoteLabels(QPainter& p, const QRect& area);
     void drawPitchCurves(QPainter& p, const QRect& area);
     /// Note that receives a pitch-bend sample at `tick`: the note spanning it, else the next note
@@ -150,7 +175,8 @@ private:
     void writePitchBendSample(core::Note& n, double localMs, double cents);
     void drawParamLane(QPainter& p, const QRect& area);
     void drawPlayhead(QPainter& p, const QRect& gridArea, const QRect& rulerArea);
-    void drawCrossfades(QPainter& p, const QRect& area);
+    void drawCrossfadeLane(QPainter& p, const QRect& area);
+    double crossfadeHandleY() const; ///< Y of the drag handles in the Crossfade lane
 
     // Crossfade / envelope editing helpers
     double tickToXF(double tick) const;
@@ -193,6 +219,9 @@ private:
 
     double m_pixelsPerBeat = 120.0;
     int m_rowHeight = 18;
+    static constexpr int kMinRowHeight = 8;
+    static constexpr int kMaxRowHeight = 48;
+    double m_rowZoomAccum = 0.0; ///< Sub-step Alt+wheel deltas (trackpads send many small ones)
     int m_scrollX = 0;
     int m_lastFollowX = -1; ///< Playhead x at the previous follow step
     int m_scrollY = 18 * 24;
@@ -212,6 +241,8 @@ private:
     int m_dragOrigLengthTicks = 0;
     int m_dragOrigNoteNum = 60;
     int m_lastAuditionedPitch = -1;
+    int m_lastParamTick = -1;      ///< Last tick of the current lane stroke
+    double m_lastParamVal = 0.0;   ///< Value at that tick (0..200, or cents in the PitchBend lane)
     int m_lastPitchTick = -1;      ///< Last tick written by the free pitch draw (-1 = none)
     double m_lastPitchMidi = 0.0;  ///< Last absolute pitch (MIDI, fractional) written by the free pitch draw
     bool m_dragModified = false;

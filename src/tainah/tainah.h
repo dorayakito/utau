@@ -28,6 +28,13 @@ typedef struct lt_pitch_point {
 } lt_pitch_point;
 typedef int32_t (*lt_cancel_fn)(void *user_data);
 typedef lt_cancel_fn lt_cancel_callback;
+/* Time-varying value on the render timeline (ms from the request start). Points are sorted by
+   time_ms, linearly interpolated, and held at their end values outside the range. */
+typedef struct lt_curve_point {
+    double time_ms;
+    double value;
+} lt_curve_point;
+
 typedef struct lt_render_options {
     uint32_t struct_size;
     uint32_t sample_rate;
@@ -93,6 +100,10 @@ typedef struct lt_render_options {
     double humanize;
     /* Optional ABI v2 extension: adaptive larynx formant scaling (-100 to +100; default 0). */
     double adaptive_larynx;
+    /* Optional ABI v2 extension: time-varying modulation depth (0 to 100). When present it replaces
+       modulation_depth at each frame; when absent the scalar is used. */
+    const lt_curve_point *modulation_curve;
+    uint32_t modulation_curve_count;
 } lt_render_options;
 #define LT_FORMANT_ENVELOPE_POINTS 128u
 /* Vowel analysis of the oto region after the consonant. Optional symbol:
@@ -124,6 +135,8 @@ LT_API void lt_cache_clear_memory(void);
 LT_API uint64_t lt_cache_disk_usage(void);
 /* Deletes the on-disk analysis cache files and clears the memory cache. */
 LT_API void lt_cache_clear_disk(void);
+/* Sets the on-disk analysis cache cap in bytes (minimum 16 MB). */
+LT_API void lt_cache_set_disk_limit(uint64_t bytes);
 #ifdef __cplusplus
 }
 #endif

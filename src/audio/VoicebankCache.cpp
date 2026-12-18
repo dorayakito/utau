@@ -212,7 +212,15 @@ std::string VoicebankCache::resolveWavPath(const std::string& relativeWavPath) c
     std::string normalized = relativeWavPath;
     std::replace(normalized.begin(), normalized.end(), '\\', '/');
 
-    const fs::path direct = fs::path(m_rootDir) / normalized;
+    // A voicebank may come from someone else: an oto.ini must not reach outside its own folder
+    // with an absolute path or "..". Returning an empty path makes the load fail cleanly.
+    const fs::path requested(normalized);
+    if (requested.is_absolute()) return {};
+    for (const auto& part : requested) {
+        if (part == "..") return {};
+    }
+
+    const fs::path direct = fs::path(m_rootDir) / requested;
     if (fs::exists(direct)) {
         return direct.string();
     }
