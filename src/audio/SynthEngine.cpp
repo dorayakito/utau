@@ -412,7 +412,7 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
     out.reserve(sched.size() * 2);
 
     for (size_t k = 0; k < sched.size(); ++k) {
-        const ScheduledNote& cur = sched[k];
+        ScheduledNote& cur = sched[k];
         const core::Note& curNote = sorted[cur.origIdx];
         const bool canHaveVc = !cur.isFallback && cur.oto && cur.wav && !isContinuationLyric(curNote.lyric);
         const std::string consonant = canHaveVc ? core::syllableConsonant(curNote.lyric) : std::string();
@@ -444,7 +444,16 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
                 // The transition's head must not start before the previous note's own start.
                 const double headroom = (k > 0) ? std::max(0.0, cur.nominalStartSec - (sched[k - 1].actualStartSec + 0.01))
                                                 : std::max(0.0, cur.nominalStartSec);
-                vc.preutterSec = std::min(std::max(0.0, vo->preutteranceMs / 1000.0), headroom);
+                // The transition must start no later than the CV it leads into, or the CV's head would
+                // be written before already-emitted audio (streaming assumes item starts never decrease).
+                // Prefer a longer transition head, up to the room the previous note leaves, and only
+                // then shorten the CV's own preutter.
+                vc.preutterSec = std::min(std::max(std::max(0.0, vo->preutteranceMs / 1000.0), cur.preutterSec),
+                                          headroom);
+                if (cur.nominalStartSec - cur.preutterSec < vc.nominalStartSec - vc.preutterSec) {
+                    cur.preutterSec = std::max(0.0, vc.preutterSec);
+                    cur.actualStartSec = cur.nominalStartSec - cur.preutterSec;
+                }
                 vc.overlapSec = std::max(0.0, vo->overlapMs / 1000.0);
                 vc.durSec = std::max(0.05, cur.preutterSec + 0.02);
                 vc.nominalEndSec = vc.nominalStartSec + vc.durSec;
