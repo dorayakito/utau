@@ -142,6 +142,12 @@ private:
     void drawNotes(QPainter& p, const QRect& area);
     void drawNoteLabels(QPainter& p, const QRect& area);
     void drawPitchCurves(QPainter& p, const QRect& area);
+    /// Note that receives a pitch-bend sample at `tick`: the note spanning it, else the next note
+    /// (its pre-start bend), else the previous one (its tail). Rests are never owners.
+    core::Note* pitchBendOwnerAt(int tick);
+    /// Writes one Mode1 pitch-bend sample `localMs` after `n`'s start (may be negative), growing
+    /// the curve (and moving its start earlier) as needed.
+    void writePitchBendSample(core::Note& n, double localMs, double cents);
     void drawParamLane(QPainter& p, const QRect& area);
     void drawPlayhead(QPainter& p, const QRect& gridArea, const QRect& rulerArea);
     void drawCrossfades(QPainter& p, const QRect& area);
@@ -206,8 +212,8 @@ private:
     int m_dragOrigLengthTicks = 0;
     int m_dragOrigNoteNum = 60;
     int m_lastAuditionedPitch = -1;
-    int m_lastPitchIdx = -1;
-    double m_lastPitchCents = 0.0;
+    int m_lastPitchTick = -1;      ///< Last tick written by the free pitch draw (-1 = none)
+    double m_lastPitchMidi = 0.0;  ///< Last absolute pitch (MIDI, fractional) written by the free pitch draw
     bool m_dragModified = false;
 };
 

@@ -1350,13 +1350,14 @@ void PianoRollWidget::mousePressEvent(QMouseEvent* event) {
         if (targetId >= 0) {
             m_selectedNoteId = targetId;
             m_selectedIds = {targetId};
-            m_dragMode = DragMode::DrawPitch;
-            m_dragNoteId = targetId;
-            m_lastPitchIdx = -1;
-            m_dragModified = false;
-            emit noteSelected(targetId);
-            mouseMoveEvent(event);
         }
+        // Free draw: the stroke is not tied to one note, it can cross notes and start in a rest.
+        m_dragMode = DragMode::DrawPitch;
+        m_dragNoteId = targetId;
+        m_lastPitchTick = -1;
+        m_dragModified = false;
+        if (targetId >= 0) emit noteSelected(targetId);
+        mouseMoveEvent(event);
         return;
     }
 
@@ -1430,6 +1431,39 @@ void PianoRollWidget::mousePressEvent(QMouseEvent* event) {
     update();
 }
 
+core::Note* PianoRollWidget::pitchBendOwnerAt(int tick) {
+    core::Note* inside = nullptr;
+    core::Note* next = nullptr;
+    core::Note* prev = nullptr;
+    for (auto& n : m_notes) {
+        if (n.lyric == "R" || n.lyric == "r") continue;
+        const int end = n.startTick + n.lengthTicks;
+        if (tick >= n.startTick && tick < end) {
+            if (!inside || n.startTick > inside->startTick) inside = &n;
+        } else if (n.startTick > tick) {
+            if (!next || n.startTick < next->startTick) next = &n;
+        } else if (!prev || end > prev->startTick + prev->lengthTicks) {
+            prev = &n;
+        }
+    }
+    return inside ? inside : (next ? next : prev);
+}
+
+void PianoRollWidget::writePitchBendSample(core::Note& n, double localMs, double cents) {
+    auto& pb = n.pitchBend;
+    if (pb.empty()) {
+        n.pbStartMs = std::floor(localMs / 5.0) * 5.0;
+    }
+    if (localMs < n.pbStartMs) {
+        const int shift = static_cast<int>(std::ceil((n.pbStartMs - localMs) / 5.0));
+        pb.insert(pb.begin(), static_cast<size_t>(shift), 0.0);
+        n.pbStartMs -= shift * 5.0;
+    }
+    const size_t idx = static_cast<size_t>(std::max(0.0, std::floor((localMs - n.pbStartMs) / 5.0)));
+    if (pb.size() <= idx) pb.resize(idx + 1, 0.0);
+    pb[idx] = cents;
+}
+
 void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
     const QPoint pos = event->pos();
     const int gridBottom = viewportHeight() - kParamLaneHeight;
@@ -1440,7 +1474,7 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
         m_dragNoteId = -1;
         m_dragPointIdx = -1;
         m_dragCrossfadeIdx = -1;
-        m_lastPitchIdx = -1;
+        m_lastPitchTick = -1;
         m_dragModified = false;
         setCursor(m_tool == EditTool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
         if (wasModified) emit notesChanged();
@@ -1512,20 +1546,10 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
             const int midY = gridBottom + kParamLaneHeight / 2;
             const double norm = std::clamp(static_cast<double>(midY - pos.y()) / (kParamLaneHeight * 0.44), -1.0, 1.0);
             const double cents = norm * 1200.0;
-            for (auto& n : m_notes) {
-                if (clickTick >= n.startTick && clickTick <= n.startTick + n.lengthTicks) {
-                    const double noteDurMs = std::max(5.0, n.lengthTicks * msPerTick);
-                    const double curMs = std::clamp((clickTick - n.startTick) * msPerTick, 0.0, noteDurMs);
-                    const size_t idx = static_cast<size_t>(curMs / 5.0);
-                    const size_t totalSamples = static_cast<size_t>(std::ceil(noteDurMs / 5.0)) + 1;
-                    if (n.pitchBend.size() < totalSamples) {
-                        n.pitchBend.resize(totalSamples, 0.0);
-                    }
-                    n.pitchBend[idx] = cents;
-                    m_dragModified = true;
-                    update();
-                    break;
-                }
+            if (core::Note* owner = pitchBendOwnerAt(clickTick)) {
+                writePitchBendSample(*owner, (clickTick - owner->startTick) * msPerTick, cents);
+                m_dragModified = true;
+                update();
             }
             return;
         }
@@ -1557,6 +1581,36 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
         return;
     }
 
+    if (m_dragMode == DragMode::DrawPitch) {
+        // Free pitch draw: samples go to whichever note owns each tick, so a stroke crosses notes.
+        // Between mouse events, every tick is filled, interpolating the absolute pitch.
+        const int tick = xToTick(pos.x());
+        const double midi = yToPitch(pos.y());
+        if (m_lastPitchTick < 0) {
+            m_lastPitchTick = tick;
+            m_lastPitchMidi = midi;
+        }
+        const int from = m_lastPitchTick;
+        const int span = std::abs(tick - from);
+        const int step = (tick >= from) ? 1 : -1;
+        const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
+        for (int k = 0; k <= span; ++k) {
+            const int cur = from + step * k;
+            const double t = span > 0 ? static_cast<double>(k) / span : 1.0;
+            const double m = m_lastPitchMidi + (midi - m_lastPitchMidi) * t;
+            core::Note* owner = pitchBendOwnerAt(cur);
+            if (!owner) continue;
+            const double localMs = (cur - owner->startTick) * msPerTick;
+            const double cents = std::clamp((m - owner->noteNum) * 100.0, -2400.0, 2400.0);
+            writePitchBendSample(*owner, localMs, cents);
+        }
+        m_lastPitchTick = tick;
+        m_lastPitchMidi = midi;
+        m_dragModified = true;
+        update();
+        return;
+    }
+
     auto* n = findNoteById(m_dragNoteId);
     if (!n) return;
 
@@ -1566,36 +1620,6 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
     if (m_dragMode == DragMode::DrawNewNote) {
         const int endTick = snapTick(xToTick(pos.x()));
         n->lengthTicks = std::max(m_snapTicks, endTick - n->startTick);
-        m_dragModified = true;
-        update();
-        return;
-    }
-
-    if (m_dragMode == DragMode::DrawPitch) {
-        const double noteStartMs = n->startTick * msPerTick;
-        const double noteDurMs = std::max(5.0, n->lengthTicks * msPerTick);
-        const double curMs = std::clamp(xToTick(pos.x()) * msPerTick - noteStartMs, 0.0, noteDurMs);
-        const int idx = static_cast<int>(curMs / 5.0);
-        const size_t totalSamples = static_cast<size_t>(std::ceil(noteDurMs / 5.0)) + 1;
-        if (n->pitchBend.size() < totalSamples) {
-            n->pitchBend.resize(totalSamples, 0.0);
-        }
-        const double cents = std::clamp((yToPitch(pos.y()) - n->noteNum) * 100.0, -2400.0, 2400.0);
-        if (m_lastPitchIdx >= 0 && m_lastPitchIdx != idx) {
-            const int step = (idx > m_lastPitchIdx) ? 1 : -1;
-            const int span = std::abs(idx - m_lastPitchIdx);
-            for (int k = 0; k <= span; ++k) {
-                const int cur = m_lastPitchIdx + k * step;
-                if (cur >= 0 && static_cast<size_t>(cur) < n->pitchBend.size()) {
-                    const double t = static_cast<double>(k) / span;
-                    n->pitchBend[static_cast<size_t>(cur)] = m_lastPitchCents + (cents - m_lastPitchCents) * t;
-                }
-            }
-        } else if (idx >= 0 && static_cast<size_t>(idx) < n->pitchBend.size()) {
-            n->pitchBend[static_cast<size_t>(idx)] = cents;
-        }
-        m_lastPitchIdx = idx;
-        m_lastPitchCents = cents;
         m_dragModified = true;
         update();
         return;
@@ -1660,7 +1684,7 @@ void PianoRollWidget::mouseReleaseEvent(QMouseEvent* /*event*/) {
         m_dragNoteId = -1;
         m_dragPointIdx = -1;
         m_dragCrossfadeIdx = -1;
-        m_lastPitchIdx = -1;
+        m_lastPitchTick = -1;
         m_dragModified = false;
         if (wasModified) {
             syncAutoMode2Connections();
