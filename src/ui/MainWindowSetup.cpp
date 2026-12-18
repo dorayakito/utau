@@ -63,6 +63,17 @@ void MainWindow::setupMenuBar() {
     viewMenu->addAction("Zoom Out", QKeySequence::ZoomOut, this, [this]() {
         m_pianoRoll->setHorizontalZoom(m_pianoRoll->horizontalZoom() / 1.25);
     });
+    viewMenu->addSeparator();
+    auto* followAct = viewMenu->addAction("Follow Playhead");
+    followAct->setCheckable(true);
+    followAct->setChecked(m_settings.followPlayhead);
+    followAct->setShortcut(QKeySequence(Qt::Key_F));
+    connect(followAct, &QAction::toggled, this, [this](bool on) {
+        m_settings.followPlayhead = on;
+        m_settings.save();
+        if (on && m_playing) m_pianoRoll->followPlayhead(true);
+        statusBar()->showMessage(on ? "Follow playhead: on" : "Follow playhead: off");
+    });
 
     auto* toolsMenu = menuBar()->addMenu("&Tools");
     toolsMenu->addAction("&Settings...", QKeySequence(Qt::CTRL | Qt::Key_Comma), this, &MainWindow::onOpenSettings);

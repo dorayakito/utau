@@ -177,7 +177,48 @@ void SynthEngine::clearCache() {
     m_noteCacheOrder.clear();
 }
 
-RenderResult SynthEngine::renderProject(const core::Project& project, VoicebankCache& cache, int startTick) const {
+namespace {
+
+/// Notes the resampler will process for these tracks (rests excluded, notes ending before
+/// `startTick` skipped). Precomputed so multitrack progress never moves backwards.
+int countRenderableNotes(const std::vector<const core::Track*>& tracks, int startTick) {
+    int count = 0;
+    for (const auto* t : tracks) {
+        for (const auto& n : t->notes) {
+            if (n.lyric == "R" || n.lyric == "r") continue;
+            if (n.startTick + n.lengthTicks <= startTick) continue;
+            ++count;
+        }
+    }
+    return count;
+}
+
+std::vector<const core::Track*> audibleTracks(const core::Project& project) {
+    bool anySolo = false;
+    for (const auto& t : project.tracks) anySolo = anySolo || t.solo;
+    std::vector<const core::Track*> out;
+    for (const auto& t : project.tracks) {
+        if (t.muted || (anySolo && !t.solo) || t.notes.empty()) continue;
+        out.push_back(&t);
+    }
+    return out;
+}
+
+void beginProgress(RenderProgress* progress, const std::vector<const core::Track*>& tracks, int startTick) {
+    if (!progress) return;
+    progress->done.store(0, std::memory_order_relaxed);
+    progress->total.store(countRenderableNotes(tracks, startTick), std::memory_order_relaxed);
+}
+
+void finishProgress(RenderProgress* progress) {
+    if (progress) progress->done.store(progress->total.load(std::memory_order_relaxed), std::memory_order_relaxed);
+}
+
+} // namespace
+
+RenderResult SynthEngine::renderProject(const core::Project& project, VoicebankCache& cache, int startTick,
+                                        RenderProgress* progress) const {
+    beginProgress(progress, audibleTracks(project), startTick);
     RenderResult master;
     master.sampleRate = kDefaultSampleRate;
     master.channels = 2;
@@ -193,7 +234,7 @@ RenderResult SynthEngine::renderProject(const core::Project& project, VoicebankC
     for (const auto& t : project.tracks) {
         if (t.muted || (anySolo && !t.solo) || t.notes.empty()) continue;
         const std::string flags = t.globalFlags.empty() ? project.globalFlags : t.globalFlags;
-        const RenderResult sub = renderTrack(project, t.notes, flags, cache, startTick);
+        const RenderResult sub = renderTrack(project, t.notes, flags, cache, startTick, nullptr, nullptr, progress);
         if (sub.samples.size() * 2 > master.samples.size()) {
             master.samples.resize(sub.samples.size() * 2, 0.0f);
         }
@@ -207,14 +248,17 @@ RenderResult SynthEngine::renderProject(const core::Project& project, VoicebankC
             master.samples[i * 2 + 1] = std::clamp(master.samples[i * 2 + 1] + s * gainR, -0.98f, 0.98f);
         }
     }
+    finishProgress(progress);
     return master;
 }
 
 bool SynthEngine::renderProjectStreaming(
     const core::Project& project, VoicebankCache& cache, int startTick,
     const std::atomic<bool>& cancelFlag,
-    const std::function<void(std::vector<float>&& stereoSamples)>& onChunk) const {
+    const std::function<void(std::vector<float>&& stereoSamples)>& onChunk,
+    RenderProgress* progress) const {
     if (!onChunk) return false;
+    beginProgress(progress, audibleTracks(project), startTick);
 
     std::vector<const core::Track*> activeTracks;
     bool anySolo = false;
@@ -266,21 +310,25 @@ bool SynthEngine::renderProjectStreaming(
                 }
             };
 
-        const RenderResult tr = renderTrack(project, notes, flags, cache, startTick, &cancelFlag, &safeCb);
+        const RenderResult tr = renderTrack(project, notes, flags, cache, startTick, &cancelFlag, &safeCb, progress);
         if (cancelFlag.load(std::memory_order_acquire)) return false;
         if (tr.samples.size() > emittedFrames) {
             emitStereoSlice(tr.samples, emittedFrames, tr.samples.size(), volume, pan);
         }
+        finishProgress(progress);
         return true;
     }
 
     // Multitrack path: render tracks with cancellation checks, then stream stereo mix in chunks
-    if (activeTracks.empty()) return true;
+    if (activeTracks.empty()) {
+        finishProgress(progress);
+        return true;
+    }
     std::vector<float> master;
     for (const auto* t : activeTracks) {
         if (cancelFlag.load(std::memory_order_acquire)) return false;
         const std::string flags = t->globalFlags.empty() ? project.globalFlags : t->globalFlags;
-        const RenderResult sub = renderTrack(project, t->notes, flags, cache, startTick, &cancelFlag);
+        const RenderResult sub = renderTrack(project, t->notes, flags, cache, startTick, &cancelFlag, nullptr, progress);
         if (cancelFlag.load(std::memory_order_acquire)) return false;
         if (sub.samples.size() * 2 > master.size()) {
             master.resize(sub.samples.size() * 2, 0.0f);
@@ -298,6 +346,7 @@ bool SynthEngine::renderProjectStreaming(
     if (!master.empty()) {
         onChunk(std::move(master));
     }
+    finishProgress(progress);
     return true;
 }
 
@@ -305,7 +354,8 @@ RenderResult SynthEngine::renderTrack(
     const core::Project& project, const std::vector<core::Note>& trackNotes,
     const std::string& trackFlags, VoicebankCache& cache, int startTick,
     const std::atomic<bool>* cancelFlag,
-    const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames) const {
+    const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames,
+    RenderProgress* progress) const {
     RenderResult res;
     res.sampleRate = kDefaultSampleRate;
     if (trackNotes.empty()) return res;
@@ -497,10 +547,12 @@ RenderResult SynthEngine::renderTrack(
     size_t lastNotifiedFrame = 0;
     constexpr size_t kStreamNotifyThreshold = 8192; // ~185 ms at 44.1 kHz
 
+    const int progressBase = progress ? progress->done.load(std::memory_order_relaxed) : 0;
     for (size_t k = 0; k < sched.size(); ++k) {
         if (cancelFlag && cancelFlag->load(std::memory_order_acquire)) {
             return res;
         }
+        if (progress) progress->done.store(progressBase + static_cast<int>(k), std::memory_order_relaxed);
         const auto& s = sched[k];
         if (s.actualEndSec <= 0.0) {
             if (prevTailUnfaded && prevEndSample > 0) {
@@ -630,6 +682,7 @@ RenderResult SynthEngine::renderTrack(
     if (prevTailUnfaded && prevEndSample > 0) {
         fadeOutPrevTail(prevEndSample);
     }
+    if (progress) progress->done.store(progressBase + static_cast<int>(sched.size()), std::memory_order_relaxed);
 
     return res;
 }

@@ -20,6 +20,7 @@ struct AppSettings {
     double defaultTempo = 120.0;
     QString defaultFlags;
     bool auditionOnClick = true;
+    bool followPlayhead = true;
     QString singersDir;
     QString lastVoicebankDir;
     QStringList recentProjects;

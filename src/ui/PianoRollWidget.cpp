@@ -139,6 +139,31 @@ void PianoRollWidget::setPlayheadTick(int tick) {
     update();
 }
 
+void PianoRollWidget::followPlayhead(bool force) {
+    if (!m_hScroll) return;
+    const int viewLeft = kKeyWidth;
+    const int viewRight = viewportWidth();
+    const int viewW = std::max(1, viewRight - viewLeft);
+    const int x = tickToX(m_playheadTick);
+
+    // Page flip when the playhead reaches 90% of the view; land it at 10% from the left.
+    const int flipX = viewLeft + static_cast<int>(viewW * 0.9);
+    const bool inView = x >= viewLeft && x <= viewRight;
+    const bool wasInView = m_lastFollowX >= viewLeft && m_lastFollowX <= viewRight;
+
+    const bool needsPage = force ? (x < viewLeft || x > flipX)
+                                 : (x > flipX && (inView || wasInView));
+    if (needsPage) {
+        const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+        const int target = static_cast<int>(std::lround(m_playheadTick * pxPerTick)) -
+                           static_cast<int>(viewW * 0.1);
+        // Extend the scroll range if playback runs past the last note
+        if (target > m_hScroll->maximum()) m_hScroll->setMaximum(target);
+        m_hScroll->setValue(std::max(0, target));
+    }
+    m_lastFollowX = tickToX(m_playheadTick);
+}
+
 void PianoRollWidget::setHorizontalZoom(double pixelsPerBeat) {
     m_pixelsPerBeat = std::clamp(pixelsPerBeat, 32.0, 480.0);
     updateScrollBars();
@@ -1526,7 +1551,9 @@ void PianoRollWidget::keyPressEvent(QKeyEvent* event) {
         return;
     }
     if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Down) {
-        const int step = (event->modifiers() & Qt::ShiftModifier) ? 12 : 1;
+        // Shift, Ctrl or Meta (Command) + Up/Down moves by one octave
+        const bool octave = event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::MetaModifier);
+        const int step = octave ? 12 : 1;
         const int dir = (event->key() == Qt::Key_Up) ? step : -step;
         bool moved = false;
         for (auto& n : m_notes) {

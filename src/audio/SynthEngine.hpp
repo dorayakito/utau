@@ -5,6 +5,7 @@
 #include "audio/Wavtool.hpp"
 #include "core/Models.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <deque>
 #include <functional>
@@ -15,6 +16,23 @@
 #include <vector>
 
 namespace utau::audio {
+
+/// Thread-safe render progress, polled by the UI while a render thread runs.
+struct RenderProgress {
+    std::atomic<int> done{0};
+    std::atomic<int> total{0};
+
+    void reset() {
+        done.store(0, std::memory_order_relaxed);
+        total.store(0, std::memory_order_relaxed);
+    }
+    /// 0..1, or -1 when nothing is being tracked.
+    double fraction() const {
+        const int t = total.load(std::memory_order_relaxed);
+        if (t <= 0) return -1.0;
+        return std::clamp(static_cast<double>(done.load(std::memory_order_relaxed)) / t, 0.0, 1.0);
+    }
+};
 
 struct RenderResult {
     int sampleRate = 44100;
@@ -43,14 +61,15 @@ public:
 
     /// Renders an entire project (or from `startTick` onward) into a mono/stereo float buffer.
     RenderResult renderProject(const core::Project& project, VoicebankCache& cache,
-                               int startTick = 0) const;
+                               int startTick = 0, RenderProgress* progress = nullptr) const;
 
     /// Progressively renders a project in chunks for low-latency streaming playback.
     /// Returns false if cancelled before completion.
     bool renderProjectStreaming(
         const core::Project& project, VoicebankCache& cache, int startTick,
         const std::atomic<bool>& cancelFlag,
-        const std::function<void(std::vector<float>&& stereoSamples)>& onChunk) const;
+        const std::function<void(std::vector<float>&& stereoSamples)>& onChunk,
+        RenderProgress* progress = nullptr) const;
 
     /// Renders a short preview of a single note for interactive Piano Roll auditioning.
     RenderResult renderNotePreview(const core::Note& note, const core::Project& project,
@@ -65,7 +84,8 @@ private:
         const core::Project& project, const std::vector<core::Note>& trackNotes,
         const std::string& trackFlags, VoicebankCache& cache, int startTick,
         const std::atomic<bool>* cancelFlag = nullptr,
-        const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames = nullptr) const;
+        const std::function<void(size_t safeFrames, const std::vector<float>& monoBuf)>* onSafeFrames = nullptr,
+        RenderProgress* progress = nullptr) const;
 
     std::shared_ptr<IResampler> m_resampler;
     std::shared_ptr<IWavtool> m_wavtool;

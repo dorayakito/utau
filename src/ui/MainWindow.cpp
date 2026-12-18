@@ -18,6 +18,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QMenu>
+#include <QProgressBar>
 #include <QMessageBox>
 #include <QPixmap>
 #include <QSpinBox>
@@ -46,6 +47,7 @@ MainWindow::MainWindow(QWidget* parent)
     setupMenuBar();
     setupToolBar();
     setupCentralUi();
+    setupRenderProgressBar();
     setupShortcuts();
     applySettings();
     scanSingersFolder();
@@ -66,6 +68,49 @@ MainWindow::MainWindow(QWidget* parent)
     QTimer::singleShot(0, m_pianoRoll, [this]() {
         m_pianoRoll->setFocus(Qt::OtherFocusReason);
     });
+}
+
+void MainWindow::setupRenderProgressBar() {
+    m_renderBar = new QProgressBar(this);
+    m_renderBar->setFixedWidth(170);
+    m_renderBar->setFixedHeight(14);
+    m_renderBar->setTextVisible(true);
+    m_renderBar->setAlignment(Qt::AlignCenter);
+    m_renderBar->setFormat("Resampling %v/%m");
+    m_renderBar->setStyleSheet(
+        "QProgressBar { border: 1px solid #8A94A3; border-radius: 3px; background: #F2F4F7;"
+        " color: #1B1F24; font-size: 10px; }"
+        "QProgressBar::chunk { background: #00A5E1; border-radius: 2px; }");
+    m_renderBar->hide();
+    statusBar()->addPermanentWidget(m_renderBar);
+
+    m_renderBarHideTimer = new QTimer(this);
+    m_renderBarHideTimer->setSingleShot(true);
+    m_renderBarHideTimer->setInterval(700);
+    connect(m_renderBarHideTimer, &QTimer::timeout, this, [this]() {
+        m_renderBar->hide();
+        m_renderProgress.total.store(0, std::memory_order_relaxed);
+    });
+}
+
+void MainWindow::updateRenderProgress() {
+    if (!m_renderBar) return;
+    const int total = m_renderProgress.total.load(std::memory_order_relaxed);
+    if (total <= 0) {
+        if (!m_renderBarHideTimer->isActive()) m_renderBar->hide();
+        return;
+    }
+    const int done = std::clamp(m_renderProgress.done.load(std::memory_order_relaxed), 0, total);
+    if (m_renderBar->maximum() != total) m_renderBar->setMaximum(total);
+    m_renderBar->setValue(done);
+    if (done >= total) {
+        m_renderBar->setFormat("Resampled %m notes");
+        if (!m_renderBarHideTimer->isActive()) m_renderBarHideTimer->start();
+    } else {
+        m_renderBarHideTimer->stop();
+        m_renderBar->setFormat("Resampling %v/%m");
+    }
+    m_renderBar->show();
 }
 
 MainWindow::~MainWindow() {
@@ -374,9 +419,11 @@ void MainWindow::onPlayToggle() {
 
     m_playing = true;
     m_playTimer->start();
+    if (m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
     m_renderCancel.store(false, std::memory_order_release);
     const core::Project projSnap = m_project;
     const int startTick = m_playStartTick;
+    m_renderProgress.reset();
     m_renderThread = std::thread([this, projSnap, startTick]() {
         m_synth.renderProjectStreaming(
             projSnap, m_vbCache, startTick, m_renderCancel,
@@ -384,7 +431,8 @@ void MainWindow::onPlayToggle() {
                 if (!m_renderCancel.load(std::memory_order_acquire)) {
                     m_player.pushStreamSamples(chunk);
                 }
-            });
+            },
+            &m_renderProgress);
         m_player.finishStream();
     });
     statusBar()->showMessage(QString("Playing (%1)...").arg(QString::fromStdString(m_synth.resamplerName())));
@@ -395,8 +443,12 @@ void MainWindow::onStop() {
     m_playTimer->stop();
     stopRenderThread();
     m_player.stop();
+    m_renderBarHideTimer->stop();
+    m_renderBar->hide();
+    m_renderProgress.reset();
     m_playStartTick = 0;
     m_pianoRoll->setPlayheadTick(0);
+    if (m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
     statusBar()->showMessage("Stopped.");
 }
 
@@ -405,9 +457,11 @@ void MainWindow::onPlaybackTick() {
         onStop();
         return;
     }
+    updateRenderProgress();
     const double elapsedSec = static_cast<double>(m_player.currentSample()) / std::max(1, m_player.sampleRate());
     const double beats = elapsedSec * (m_project.tempo / 60.0);
     m_pianoRoll->setPlayheadTick(m_playStartTick + static_cast<int>(beats * core::kTicksPerBeat));
+    if (m_settings.followPlayhead) m_pianoRoll->followPlayhead();
 }
 
 void MainWindow::onNoteSelected(int noteId) {

@@ -28,6 +28,7 @@ AppSettings AppSettings::load() {
     s.defaultTempo = qs.value("general/defaultTempo", 120.0).toDouble();
     s.defaultFlags = qs.value("general/defaultFlags").toString();
     s.auditionOnClick = qs.value("general/auditionOnClick", true).toBool();
+    s.followPlayhead = qs.value("view/followPlayhead", true).toBool();
     s.singersDir = qs.value("paths/singersDir").toString();
     s.lastVoicebankDir = qs.value("paths/lastVoicebankDir").toString();
     s.recentProjects = qs.value("files/recentProjects").toStringList();
@@ -44,6 +45,7 @@ void AppSettings::save() const {
     qs.setValue("general/defaultTempo", defaultTempo);
     qs.setValue("general/defaultFlags", defaultFlags);
     qs.setValue("general/auditionOnClick", auditionOnClick);
+    qs.setValue("view/followPlayhead", followPlayhead);
     qs.setValue("paths/singersDir", singersDir);
     qs.setValue("paths/lastVoicebankDir", lastVoicebankDir);
     qs.setValue("files/recentProjects", recentProjects);

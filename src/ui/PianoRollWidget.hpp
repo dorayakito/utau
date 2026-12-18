@@ -50,6 +50,9 @@ public:
     void setVoicebankName(const QString& name);
 
     void setPlayheadTick(int tick);
+    /// Page-scrolls so the playhead stays on screen during playback. Only follows while the
+    /// playhead was visible (so manual scrolling away is respected); `force` always reveals it.
+    void followPlayhead(bool force = false);
     int playheadTick() const { return m_playheadTick; }
 
     void setHorizontalZoom(double pixelsPerBeat);
@@ -146,6 +149,7 @@ private:
     double m_pixelsPerBeat = 120.0;
     int m_rowHeight = 18;
     int m_scrollX = 0;
+    int m_lastFollowX = -1; ///< Playhead x at the previous follow step
     int m_scrollY = 18 * 24;
 
     QScrollBar* m_hScroll = nullptr;

@@ -22,6 +22,7 @@ class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QMenu;
+class QProgressBar;
 class QSpinBox;
 class QTabWidget;
 class QTimer;
@@ -103,6 +104,8 @@ private:
     void runUtauPlugin(const core::UtauPluginInfo& plugin);
     void openPrefixMapDialog();
     void stopRenderThread();
+    void setupRenderProgressBar();
+    void updateRenderProgress();
 
     core::Project m_project;
     core::Voicebank m_voicebank;
@@ -125,6 +128,9 @@ private:
     int m_playStartTick = 0;
     std::atomic<bool> m_renderCancel{false};
     std::thread m_renderThread;
+    audio::RenderProgress m_renderProgress; ///< Written by the render thread, polled by the UI
+    QProgressBar* m_renderBar = nullptr;
+    QTimer* m_renderBarHideTimer = nullptr;
 
     static constexpr size_t kMaxUndoSteps = 128;
     std::vector<core::Project> m_undoStack;

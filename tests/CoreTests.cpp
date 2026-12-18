@@ -1151,6 +1151,42 @@ private slots:
         QCOMPARE(cancelledChunks, 0);
     }
 
+    void testRenderProgressReachesTotal() {
+        using namespace utau;
+        core::Project proj;
+        proj.tracks.clear();
+        for (int t = 0; t < 2; ++t) {
+            core::Track tr;
+            tr.id = t + 1;
+            for (int i = 0; i < 3; ++i) {
+                core::Note n;
+                n.id = t * 10 + i + 1;
+                n.startTick = i * 480;
+                n.lengthTicks = 480;
+                n.noteNum = 60 + t * 4;
+                n.lyric = "a";
+                tr.notes.push_back(n);
+            }
+            proj.tracks.push_back(tr);
+        }
+        audio::VoicebankCache cache;
+        audio::SynthEngine synth;
+
+        audio::RenderProgress progress;
+        QCOMPARE(progress.fraction(), -1.0);
+        synth.renderProject(proj, cache, 0, &progress);
+        QCOMPARE(progress.total.load(), 6);
+        QCOMPARE(progress.done.load(), 6);
+        QCOMPARE(progress.fraction(), 1.0);
+
+        // Streaming from the 2nd beat skips notes that already ended
+        std::atomic<bool> cancel{false};
+        QVERIFY(synth.renderProjectStreaming(proj, cache, 480, cancel,
+                                             [](std::vector<float>&&) {}, &progress));
+        QCOMPARE(progress.total.load(), 4);
+        QCOMPARE(progress.done.load(), 4);
+    }
+
     void testMultitrackUstRoundTrip() {
         using namespace utau::core;
         auto makeNote = [](int id, int start, int len, int num, const char* lyric) {

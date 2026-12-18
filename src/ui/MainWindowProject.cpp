@@ -5,6 +5,7 @@
 #include "ui/PianoRollWidget.hpp"
 
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -12,6 +13,10 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QStatusBar>
+#include <QThread>
+
+#include <atomic>
+#include <thread>
 
 namespace utau::ui {
 
@@ -236,8 +241,28 @@ void MainWindow::onExportWav() {
     const QString path = QFileDialog::getSaveFileName(this, "Export WAV", "output.wav", "WAV Audio (*.wav)");
     if (path.isEmpty()) return;
 
+    onStop();
     syncActiveTrackFromRoll();
-    const auto rendered = m_synth.renderProject(m_project, m_vbCache);
+
+    // Render off the UI thread so the footer progress bar stays live; user input is
+    // held back until the export finishes.
+    audio::RenderResult rendered;
+    std::atomic<bool> finished{false};
+    m_renderProgress.reset();
+    const core::Project projSnap = m_project;
+    std::thread worker([&]() {
+        rendered = m_synth.renderProject(projSnap, m_vbCache, 0, &m_renderProgress);
+        finished.store(true, std::memory_order_release);
+    });
+    statusBar()->showMessage("Exporting WAV...");
+    while (!finished.load(std::memory_order_acquire)) {
+        updateRenderProgress();
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 16);
+        QThread::msleep(8);
+    }
+    worker.join();
+    updateRenderProgress();
+
     std::string err;
     if (core::saveWavFile16(path.toStdString(), rendered.sampleRate, rendered.samples, &err, rendered.channels)) {
         statusBar()->showMessage(QString("Audio exported to %1").arg(path));
