@@ -22,11 +22,12 @@
   - Discovers `plugin.txt` plugins and exchanges `#SETTING`, `#PREV`, `#0000`.., `#NEXT`, `#DELETE`, and `#INSERT` sections (supporting Linux scripts/binaries and Windows `.exe` plugins via Wine).
 - **Real-Time Linux Audio & Pluggable Engines:**
   - Stereo playback via `miniaudio` (PulseAudio / PipeWire / ALSA) and 16-bit mono/stereo WAV export.
-  - Native **Tainah-rt** (WORLD, LGPL-3.0) resampler and **wavtool-yawu** (LGPL-3.0) wavtool by default, plus support for external classic UTAU resamplers and wavtools.
+  - The **Tainah** resampler (WORLD-based) is built into UTAU-RT and runs in-process, with no external binary or library. **wavtool-yawu** is the default wavtool. External classic UTAU resamplers and wavtools are also supported.
 
 ## Architecture
 
 - `src/core/`: Models, `.ust` parser/writer, `oto.ini` parser, `prefix.map`, `.frq` codec, Shift-JIS/UTF-8 encoding, Japanese phonemizer, Mode2 pitch/envelope evaluation, and UTAU plugin protocol.
+- `src/tainah/`: the Tainah engine, compiled in-tree as the `tainah_engine` static library (C ABI in `tainah.h`), on top of `third_party/lessampler-ng` (WORLD audio model subset) and `third_party/world` (WORLD core).
 - `src/audio/`: `SynthEngine` (multitrack stereo mixing, proportional short-note timing, note cache), `VoicebankCache`, `Resampler` (`Tainah-rt` / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
 - `src/ui/`: `MainWindow` (split into `MainWindow.cpp` core/editing, `MainWindowSetup.cpp` menus/toolbar/layout, `MainWindowLayers.cpp` layers panel, `MainWindowProject.cpp` file I/O and undo history), `PianoRollWidget`, `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
 
@@ -36,7 +37,9 @@ The first layer is written as a classic UTAU track, so classic UTAU can still op
 
 ## Credits & Licenses
 
-- **Tainah-rt** by Studio Pomar (WORLD / AudioModelSynthesis, LGPL-3.0): https://github.com/studiopomar/Tainah-rt
+- **Tainah** by Studio Pomar (LGPL-3.0-or-later), built in natively: https://github.com/studiopomar/Tainah-rt
+- **lessampler-ng** by YuzukiTsuru and contributors (LGPL-3.0), WORLD audio model subset used by Tainah: https://github.com/dorayakito/lessampler-ng
+- **WORLD** by M. Morise (modified BSD): https://github.com/mmorise/World
 - **wavtool-yawu** by StarBrilliant / m13253 (`Copyright (C) 2015 StarBrilliant`, LGPL-3.0, see `third_party/wavtool-yawu/COPYING`): https://github.com/m13253/wavtool-yawu
 - **miniaudio** by David Reid / mackron (MIT-0 / Unlicense): https://github.com/mackron/miniaudio
 - **Qt 6** by The Qt Company (LGPL-3.0 / GPL-3.0): https://www.qt.io/
@@ -50,10 +53,9 @@ The first layer is written as a classic UTAU track, so classic UTAU can still op
 - CMake (3.21+) & Ninja
 - Qt 6 (`Core`, `Gui`, `Widgets`, `OpenGL`, `OpenGLWidgets`, `Test`)
 - `iconv` (included in `glibc` on Linux)
-- To build the Tainah engine from source: Python 3, Git, and network access on the first build
 
 ### Get the source
-`third_party/tainah-rt` and `third_party/wavtool-yawu` are git submodules:
+`third_party/wavtool-yawu` is a git submodule:
 ```bash
 git clone --recursive <repo-url>
 # or, in an existing clone:
@@ -67,17 +69,15 @@ cmake --build build
 ```
 
 #### Tainah engine
-UTAU-RT links against `libtainah_motor.so.1`:
-- **aarch64:** the prebuilt library in `third_party/tainah-dist/` is used by default.
-- **Any other architecture (e.g. x86_64):** CMake builds it from `third_party/tainah-rt` using its `build.py`. The first build downloads the pinned WORLD synthesis base and runs Tainah's own ABI tests.
+Tainah is compiled together with the app, from `src/tainah`, `third_party/lessampler-ng` and `third_party/world`. It works on any architecture and needs no download, Python or prebuilt library. Its own ABI and timing tests run with `ctest`.
 
-To force either path, pass `-DUTAU_BUILD_TAINAH=ON` or `OFF`. To use another prebuilt library, pass `-DUTAU_TAINAH_PREBUILT=/path/to/libtainah_motor.so.1`.
+To see the engine's internal logs while debugging, configure with `-DCMAKE_CXX_FLAGS=-DLESSAMPLER_VERBOSE=1`.
 
 ### Install
 ```bash
 cmake --install build --prefix /usr/local
 ```
-This installs `bin/utau-rt`, the private `lib/utau-rt/libtainah_motor.so.1` (found through a relative RPATH), and the third-party licenses under `share/licenses/utau-rt/`.
+This installs `bin/utau-rt`, the desktop entry and icon, and the third-party licenses under `share/licenses/utau-rt/`.
 
 ### Run Tests
 ```bash

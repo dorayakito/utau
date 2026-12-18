@@ -23,55 +23,39 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Test)
 include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------
-# Tainah engine (libtainah_motor): prebuilt binary or built from source
+# Tainah engine (native): Tainah + lessampler-ng subset + WORLD, built in-tree
 # ---------------------------------------------------------------------------
-set(UTAU_TAINAH_SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tainah-rt)
-set(UTAU_TAINAH_PREBUILT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/tainah-dist/libtainah_motor.so.1
-    CACHE FILEPATH "Prebuilt libtainah_motor.so.1 (only used when UTAU_BUILD_TAINAH is OFF)")
+find_package(Threads REQUIRED)
 
-# The bundled prebuilt library is aarch64-only: build from source anywhere else.
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$" AND EXISTS ${UTAU_TAINAH_PREBUILT})
-    set(_utau_tainah_default OFF)
-else()
-    set(_utau_tainah_default ON)
-endif()
-option(UTAU_BUILD_TAINAH "Build libtainah_motor from third_party/tainah-rt instead of using the prebuilt binary"
-       ${_utau_tainah_default})
+file(GLOB UTAU_WORLD_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/src/*.cpp)
+add_library(world_core STATIC ${UTAU_WORLD_SOURCES})
+target_include_directories(world_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/src)
+# No LTO for WORLD: avoids a GCC false-positive -Wstringop-overflow in dio.cpp at link time
+set_target_properties(world_core PROPERTIES POSITION_INDEPENDENT_CODE ON INTERPROCEDURAL_OPTIMIZATION OFF)
+target_compile_options(world_core PRIVATE -w $<$<NOT:$<CONFIG:Debug>>:-O2>)
 
-add_library(tainah_motor SHARED IMPORTED GLOBAL)
-if(UTAU_BUILD_TAINAH)
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    find_package(Git REQUIRED)
-    set(UTAU_TAINAH_LIB_DIR ${CMAKE_BINARY_DIR}/tainah)
-    set(UTAU_TAINAH_LIB ${UTAU_TAINAH_LIB_DIR}/libtainah_motor.so.1)
-    # build.py fetches the WORLD-based synthesis base (pinned revision) on first run,
-    # compiles it with the Tainah adapter and runs Tainah's ABI/CLI tests.
-    add_custom_command(
-        OUTPUT ${UTAU_TAINAH_LIB}
-        COMMAND ${Python3_EXECUTABLE} ${UTAU_TAINAH_SOURCE_DIR}/build.py --output ${UTAU_TAINAH_LIB_DIR}
-        WORKING_DIRECTORY ${UTAU_TAINAH_SOURCE_DIR}
-        DEPENDS
-            ${UTAU_TAINAH_SOURCE_DIR}/build.py
-            ${UTAU_TAINAH_SOURCE_DIR}/src/Tainah/tainah.cpp
-            ${UTAU_TAINAH_SOURCE_DIR}/src/Tainah/tainah.h
-        COMMENT "Building Tainah engine from source (first run downloads the synthesis base)"
-        USES_TERMINAL
-        VERBATIM)
-    add_custom_target(tainah_motor_build DEPENDS ${UTAU_TAINAH_LIB})
-    add_dependencies(tainah_motor tainah_motor_build)
-    message(STATUS "Tainah: building from source -> ${UTAU_TAINAH_LIB}")
-else()
-    set(UTAU_TAINAH_LIB ${UTAU_TAINAH_PREBUILT})
-    get_filename_component(UTAU_TAINAH_LIB_DIR ${UTAU_TAINAH_LIB} DIRECTORY)
-    message(STATUS "Tainah: using prebuilt ${UTAU_TAINAH_LIB}")
-endif()
-set_target_properties(tainah_motor PROPERTIES
-    IMPORTED_LOCATION ${UTAU_TAINAH_LIB}
-    IMPORTED_SONAME libtainah_motor.so.1
-    INTERFACE_INCLUDE_DIRECTORIES ${UTAU_TAINAH_SOURCE_DIR}/src/Tainah)
-
-# Installed layout: bin/utau-rt + lib/utau-rt/libtainah_motor.so.1 (private library)
-set(UTAU_PRIVATE_LIBDIR ${CMAKE_INSTALL_LIBDIR}/utau-rt)
+set(UTAU_LESS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lessampler-ng)
+add_library(tainah_engine STATIC
+    src/tainah/tainah.cpp
+    src/tainah/tainah.h
+    src/tainah/tainah_timing.h
+    ${UTAU_LESS_DIR}/src/AudioModel/AudioModel.cpp
+    ${UTAU_LESS_DIR}/src/AudioModel/Synthesis/Synthesis.cpp
+    ${UTAU_LESS_DIR}/src/AudioModel/WorldModule/WorldModule.cpp
+)
+target_include_directories(tainah_engine
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah
+    PRIVATE ${UTAU_LESS_DIR}/src ${UTAU_LESS_DIR}/lib/ColorCout)
+target_compile_definitions(tainah_engine PRIVATE MOTOR_TAINAH_BUILD)
+target_link_libraries(tainah_engine PRIVATE world_core Threads::Threads)
+set_target_properties(tainah_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
+# Third-party synthesis base: keep its own warning profile out of ours
+set_source_files_properties(
+    ${UTAU_LESS_DIR}/src/AudioModel/AudioModel.cpp
+    ${UTAU_LESS_DIR}/src/AudioModel/Synthesis/Synthesis.cpp
+    ${UTAU_LESS_DIR}/src/AudioModel/WorldModule/WorldModule.cpp
+    PROPERTIES COMPILE_OPTIONS "-w")
+target_compile_options(tainah_engine PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O2>)
 
 add_library(utau_core STATIC
     src/core/Encoding.cpp
@@ -130,7 +114,7 @@ target_include_directories(utau_audio PUBLIC
 
 target_link_libraries(utau_audio PUBLIC
     utau_core
-    tainah_motor
+    tainah_engine
     dl
     pthread
     m
@@ -168,10 +152,6 @@ target_link_libraries(utau-rt PRIVATE
     Qt6::Widgets
 )
 
-set_target_properties(utau-rt PROPERTIES
-    BUILD_RPATH "${UTAU_TAINAH_LIB_DIR}"
-    INSTALL_RPATH "$ORIGIN/../${UTAU_PRIVATE_LIBDIR}"
-)
 
 target_compile_options(utau-rt PRIVATE
     -Wall -Wextra -Wpedantic
@@ -195,21 +175,31 @@ target_link_libraries(utau_core_tests PRIVATE
     Qt6::Test
 )
 
-set_target_properties(utau_core_tests PROPERTIES
-    BUILD_RPATH "${UTAU_TAINAH_LIB_DIR}"
-)
 
 add_test(NAME CoreTests COMMAND utau_core_tests)
+
+add_executable(tainah_abi_test tests/tainah/tainah_abi_test.cpp)
+target_link_libraries(tainah_abi_test PRIVATE tainah_engine Threads::Threads)
+add_test(NAME TainahAbi COMMAND tainah_abi_test)
+
+add_executable(tainah_timing_test tests/tainah/tainah_timing_test.cpp)
+target_include_directories(tainah_timing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah)
+add_test(NAME TainahTiming COMMAND tainah_timing_test)
 
 # ---------------------------------------------------------------------------
 # Install
 # ---------------------------------------------------------------------------
 install(TARGETS utau-rt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES ${UTAU_TAINAH_LIB} DESTINATION ${UTAU_PRIVATE_LIBDIR})
 install(FILES
-    ${UTAU_TAINAH_SOURCE_DIR}/LICENSE
-    ${UTAU_TAINAH_SOURCE_DIR}/NOTICE.md
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/tainah-rt)
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/LICENSE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/NOTICE.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/tainah)
+install(FILES ${UTAU_LESS_DIR}/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/lessampler-ng)
+install(FILES ${UTAU_LESS_DIR}/lib/ColorCout/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/colorcout)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/LICENSE.txt
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/world)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wavtool-yawu/COPYING
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/wavtool-yawu)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/data/utau-rt.desktop

@@ -35,7 +35,7 @@ public:
     virtual std::vector<float> resample(const ResampleRequest& req) const = 0;
 };
 
-/// Native Tainah engine (WORLD / AudioModelSynthesis, LGPL-3.0).
+/// Tainah engine, built in-tree (src/tainah) and called in-process through its C ABI.
 class TainahResampler final : public IResampler {
 public:
     std::string name() const override { return "Tainah (Native WORLD)"; }

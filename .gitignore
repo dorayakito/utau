@@ -1,7 +1,6 @@
 # Build
 /build/
 /build-*/
-/third_party/tainah-rt/build/
 
 # Editors / OS
 .vscode/
