@@ -27,10 +27,14 @@ QString dataRoot() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
 }
 
-QString archKey() {
-    const QString a = QSysInfo::currentCpuArchitecture();
-    if (a == "arm64") return QStringLiteral("aarch64");
-    return a; // "x86_64", ...
+/// Catalog key of this machine's download: "aarch64", "x86_64"... on Linux, "macos-aarch64"... on macOS.
+QString platformKey() {
+    QString a = QSysInfo::currentCpuArchitecture();
+    if (a == "arm64") a = QStringLiteral("aarch64");
+#ifdef Q_OS_MACOS
+    a.prepend("macos-");
+#endif
+    return a;
 }
 
 const char* kManifest = ".utau-rt-feature.json";
@@ -64,12 +68,13 @@ void FeatureManager::loadCatalog() {
         info.library = o.value("library").toString();
         for (const QJsonValue& r : o.value("requires").toArray()) info.dependencies << r.toString();
         const QJsonObject downloads = o.value("downloads").toObject();
-        QJsonObject d = downloads.value(archKey()).toObject();
+        QJsonObject d = downloads.value(platformKey()).toObject();
         if (d.isEmpty()) d = downloads.value("any").toObject();
         info.url = d.value("url").toString();
         info.sha256 = d.value("sha256").toString().toLower();
         info.size = static_cast<qint64>(d.value("size").toDouble());
         info.strip = d.value("strip").toInt();
+        if (d.contains("library")) info.library = d.value("library").toString(); // named differently per system
         // Only https sources with a pinned hash are ever downloaded.
         if (!info.url.startsWith("https://") || info.sha256.size() != 64) info.url.clear();
         if (!info.id.isEmpty() && !info.id.contains('/') && !info.id.contains("..")) m_features << info;
@@ -93,6 +98,8 @@ bool FeatureManager::isInstalled(const QString& id) const {
     const FeatureInfo* f = find(id);
     if (!f) return false;
     if (f->kind == "builtin") return QSettings().value("features/" + id + "/enabled", false).toBool();
+    // A runtime library built for another system does not count as installed.
+    if (!f->library.isEmpty() && !QFile::exists(installDir(id) + "/" + f->library)) return false;
     return QFile::exists(installDir(id) + "/" + kManifest);
 }
 

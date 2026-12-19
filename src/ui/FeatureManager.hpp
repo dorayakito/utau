@@ -26,7 +26,7 @@ struct FeatureInfo {
     QString license;
     QString homepage;
     QString requirement;   ///< Extra requirement shown to the user (e.g. Wine)
-    QString library;       ///< For runtime libraries: path of the .so inside the install folder
+    QString library;       ///< For runtime libraries: path of the .so / .dylib inside the install folder
     QStringList dependencies;
     // Download for this machine; empty url = not available here.
     QString url;

@@ -127,7 +127,8 @@ private:
     void applyProjectToUi();
     void restoreHistoryState(core::Project state);
     void refreshOtoList();
-    void scanSingersFolder();
+    /// Fills the singer list. Returns a warning, also shown, if the chosen folder has no UTAU voicebank.
+    QString scanSingersFolder();
     void loadVoicebankDirectory(const QString& dir);
     void applyMode2PointsToSelected();
     void clearPitchOnSelected();
@@ -243,6 +244,8 @@ private:
     QListWidget* m_layersList = nullptr;
     QComboBox* m_singerCombo = nullptr;
     bool m_updatingInspector = false;
+    /// Value each inspector box got from the active note; a box that differs was edited by the user.
+    std::unordered_map<const QObject*, double> m_inspectorShown;
 };
 
 } // namespace utau::ui

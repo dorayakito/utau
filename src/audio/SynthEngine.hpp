@@ -2,19 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "audio/Resampler.hpp"
+#include "audio/NoteRenderQueue.hpp"
 #include "audio/VoicebankCache.hpp"
 #include "audio/Wavtool.hpp"
 #include "core/Models.hpp"
 
 #include <algorithm>
 #include <atomic>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace utau::audio {
@@ -92,12 +90,13 @@ public:
     /// PSOLA stretch ceiling passed to every note request (0 = no limit). See ResampleRequest::maxStretch.
     void setMaxPsolaStretch(double stretch) { m_maxPsolaStretch = stretch > 0.0 ? stretch : 0.0; }
     double maxPsolaStretch() const { return m_maxPsolaStretch; }
-    /// Shortest automatic crossfade between adjacent notes, in milliseconds.
-    void setMinCrossfadeMs(double ms) { m_minCrossfadeSec = std::max(5.0, ms) / 1000.0; }
+    /// Automatic crossfades follow the overlap of the oto.ini. Above 0, shorter ones are lengthened
+    /// up to this many milliseconds.
+    void setMinCrossfadeMs(double ms) { m_minCrossfadeSec = std::max(0.0, ms) / 1000.0; }
     double minCrossfadeMs() const { return m_minCrossfadeSec * 1000.0; }
 
     /// Byte budget of the rendered-note cache (least recently used notes are evicted first).
-    void setNoteCacheLimitMb(int mb) { m_noteCacheLimitBytes = size_t(std::max(16, mb)) * 1024 * 1024; }
+    void setNoteCacheLimitMb(int mb) { m_noteCache.setLimit(size_t(std::max(16, mb)) * 1024 * 1024); }
 
     void clearCache();
     /// Approximate memory held by the rendered-note cache, in bytes.
@@ -130,6 +129,9 @@ public:
                                   int targetNoteNum = 60, double durationMs = 650.0) const;
 
 private:
+    RenderResult renderMix(const core::Project& project, VoicebankCache& cache, int startTick,
+                           const std::vector<const core::Track*>& tracks, RenderProgress* progress,
+                           const std::atomic<bool>* cancel = nullptr) const;
     RenderResult renderTrack(
         const core::Project& project, const std::vector<core::Note>& trackNotes,
         const std::string& trackFlags, VoicebankCache& cache, int startTick,
@@ -141,13 +143,9 @@ private:
     std::shared_ptr<IWavtool> m_wavtool;
     int m_f0Method = 2;
     double m_maxPsolaStretch = 1.5;
-    size_t m_noteCacheLimitBytes = size_t(128) * 1024 * 1024;
-    double m_minCrossfadeSec = 0.030;
+    double m_minCrossfadeSec = 0.0;
 
-    mutable std::mutex m_cacheMutex;
-    mutable size_t m_noteCacheBytes = 0;
-    mutable std::unordered_map<std::string, std::vector<float>> m_noteCache;
-    mutable std::deque<std::string> m_noteCacheOrder;
+    mutable detail::NoteCache m_noteCache;
 };
 
 } // namespace utau::audio

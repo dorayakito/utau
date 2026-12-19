@@ -20,11 +20,11 @@ struct AppSettings {
     // Engine
     int resamplerMode = 0; // 0 = Tainah, 1 = Builtin TD-PSOLA, 2 = External, 3 = world4utau, 4 = macres
     QString externalResamplerPath;
-    int wavtoolMode = 0;   // 0 = Builtin, 1 = External
+    int wavtoolMode = 0;   // 0 = Smooth, 1 = External, 2 = Classic
     QString externalWavtoolPath;
     int f0Method = 2;      // 2 = DIO (fast), 1 = Harvest (accurate)
     double maxPsolaStretch = 1.5; ///< PSOLA stretch ceiling; above it the note uses Tainah. 0 = no limit
-    double minCrossfadeMs = 30.0; ///< Minimum automatic crossfade between adjacent notes
+    double minCrossfadeMs = 0.0; ///< Lengthens shorter oto.ini overlaps up to this; 0 = use the oto.ini as it is
     int noteCacheMb = 128;        ///< Memory budget for rendered notes
     int diskCacheMb = 300;        ///< Disk budget for the voice analysis cache
 

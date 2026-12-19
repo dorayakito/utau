@@ -15,6 +15,13 @@
 
 namespace utau::audio {
 
+/// True if the folder, or one inside it, has an oto.ini. DiffSinger and other banks do not.
+bool isUtauVoicebank(const std::string& dirPath);
+
+/// UTAU voicebanks below `rootDir`, sorted by path. Folders that only group singers are searched
+/// too; banks of other engines are left out.
+std::vector<std::string> findUtauSingers(const std::string& rootDir);
+
 /// Caches WAV files, .frq tables, prefix.map, and resolves oto.ini aliases (CV / VCV / Multipitch).
 class VoicebankCache {
 public:

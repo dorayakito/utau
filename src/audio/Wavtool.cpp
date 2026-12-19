@@ -12,7 +12,11 @@
 #include "core/WavFile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cerrno>
+#include <charconv>
+#include <limits>
 #include <cmath>
 #include <cstddef>
 #include <filesystem>
@@ -65,221 +69,198 @@ bool runExternalTool(const std::string& executablePath, const std::vector<std::s
     if (pid < 0) return false;
 
     int status = 0;
-    waitpid(pid, &status, 0);
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return false;
+    }
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-/// Constructs the 7-point UTAU envelope following wavtool-yawu's pcm_merger algorithm.
-std::vector<double> buildYawuEnvelope(const core::Envelope& env, size_t totalSamples, int sampleRate) {
-    std::vector<double> out(totalSamples, 0.0);
-    if (totalSamples == 0) return out;
+namespace {
 
-    const auto toSamples = [sampleRate](double ms) -> ptrdiff_t {
-        return static_cast<ptrdiff_t>(std::llround((ms / 1000.0) * sampleRate));
+// Vertical envelope edges do not occupy a sample. For short notes where two
+// lines cross, yawu keeps the larger gain. Most notes can walk a single line
+// at a time, with no note-length scratch buffer.
+class EnvelopeCursor {
+    struct Line {
+        size_t first, last;
+        double value, slope;
+        double at(size_t i) const { return value + slope * static_cast<double>(i - first); }
     };
+    std::array<Line, 6> lines{};
+    size_t count = 0, current = 0;
+    bool crossed = false;
 
-    const ptrdiff_t lastIdx = static_cast<ptrdiff_t>(totalSamples - 1);
-    ptrdiff_t absP[7]{};
-    double absV[7]{};
-    absP[0] = 0;
-    absV[0] = 0.0;
-    absP[1] = toSamples(env.p1);
-    absV[1] = std::clamp(env.v1 / 100.0, 0.0, 2.0);
-    absP[2] = toSamples(env.p1 + env.p2);
-    absV[2] = std::clamp(env.v2 / 100.0, 0.0, 2.0);
-    absP[3] = toSamples(env.p1 + env.p2 + env.p5);
-    absV[3] = std::clamp(env.v5 / 100.0, 0.0, 2.0);
-    absP[4] = lastIdx - toSamples(env.p3 + env.p4);
-    absV[4] = std::clamp(env.v3 / 100.0, 0.0, 2.0);
-    absP[5] = lastIdx - toSamples(env.p4);
-    absV[5] = std::clamp(env.v4 / 100.0, 0.0, 2.0);
-    absP[6] = lastIdx;
-    absV[6] = 0.0;
-
-    auto interp = [&](ptrdiff_t pa, double va, ptrdiff_t pb, double vb) {
-        if (pa == pb) return;
-        const double slope = (vb - va) / static_cast<double>(pb - pa);
-        const ptrdiff_t ca = std::clamp(pa, ptrdiff_t(0), lastIdx);
-        const ptrdiff_t cb = std::clamp(pb, ptrdiff_t(0), lastIdx);
-        if (pa < pb) {
-            for (ptrdiff_t i = ca; i <= cb; ++i) {
-                out[static_cast<size_t>(i)] = std::max(out[static_cast<size_t>(i)], (i - pa) * slope + va);
-            }
-        } else {
-            for (ptrdiff_t i = cb; i <= ca; ++i) {
-                out[static_cast<size_t>(i)] = std::max(out[static_cast<size_t>(i)], (i - pb) * slope + vb);
-            }
+public:
+    EnvelopeCursor(const core::Envelope& env, size_t length, int rate) {
+        // A zero duration gives signed offsets from the appropriate edge.
+        // Round them before adding the last sample, as in pcm_merger.
+        const auto points = core::envelopePoints(env, 0.0);
+        const ptrdiff_t last = static_cast<ptrdiff_t>(length - 1);
+        const auto position = [&](size_t i) {
+            const double offset = points[i].timeMs * 0.001 * rate;
+            constexpr double bound = static_cast<double>(std::numeric_limits<ptrdiff_t>::max() / 4);
+            return (i < 4 ? 0 : last) + static_cast<ptrdiff_t>(
+                std::llround(std::isfinite(offset) ? std::clamp(offset, -bound, bound) : 0.0));
+        };
+        for (size_t j = 1; j < points.size(); ++j) {
+            const ptrdiff_t a = position(j - 1), b = position(j);
+            const auto lo = std::clamp(std::min(a, b), ptrdiff_t{0}, last);
+            const auto hi = std::clamp(std::max(a, b), ptrdiff_t{0}, last);
+            if (lo == hi) continue;
+            crossed |= a > b;
+            const double v0 = points[j - 1].value, v1 = points[j].value;
+            lines[count++] = {static_cast<size_t>(lo), static_cast<size_t>(hi),
+                              a < b ? v0 : v1, (v1 - v0) / static_cast<double>(b - a)};
         }
-    };
-
-    for (int s = 0; s < 6; ++s) {
-        interp(absP[s], absV[s], absP[s + 1], absV[s + 1]);
     }
-    return out;
+
+    double next(size_t i) {
+        if (!crossed && count) {
+            const auto& line = lines[current];
+            if (i == line.last && current + 1 < count) {
+                return std::max(line.at(i), lines[++current].value);
+            }
+            return line.at(i);
+        }
+        double gain = 0.0;
+        for (size_t n = 0; n < count; ++n) {
+            const auto& line = lines[n];
+            if (i >= line.first && i <= line.last) gain = std::max(gain, line.at(i));
+        }
+        return gain;
+    }
+};
+
+size_t mixLength(const WavtoolSegment& seg) {
+    return seg.targetSamples ? std::min(seg.audio.size(), seg.targetSamples) : seg.audio.size();
 }
 
-void YawuWavtool::appendSegment(std::vector<float>& mixBuffer, size_t& prevEndSample,
-                                int sampleRate, const WavtoolSegment& seg) const {
-    if (seg.audio.empty() || sampleRate <= 0) return;
+size_t overlapLength(const WavtoolSegment& seg, size_t prevEnd, size_t length) {
+    return prevEnd > seg.startSample ? std::min(length, prevEnd - seg.startSample) : 0;
+}
 
-    const size_t len = seg.audio.size();
-    size_t xfadeSamples = 0;
-    if (prevEndSample > seg.startSample) {
-        const size_t availPrev = prevEndSample - seg.startSample;
-        const size_t minAntiClick = std::max<size_t>(1, static_cast<size_t>(std::llround(0.005 * sampleRate)));
-        size_t desiredXfade = (seg.overlapSec > 0.0)
-            ? static_cast<size_t>(std::llround(seg.overlapSec * sampleRate))
-            : minAntiClick;
-        desiredXfade = std::max(minAntiClick, desiredXfade);
-        xfadeSamples = std::min({availPrev, len, desiredXfade});
-        if (seg.targetSamples > 0) {
-            xfadeSamples = std::min(xfadeSamples, seg.targetSamples);
-        }
+float limited(double sample, double limit) {
+    return std::isfinite(sample) ? static_cast<float>(std::clamp(sample, -limit, limit)) : 0.0f;
+}
+
+// A dot product with independent accumulators lets the compiler vectorize the
+// innermost loop of the phase search without enabling unsafe floating point flags.
+double dot(const float* a, const float* b, size_t count) {
+    double sums[4]{};
+    size_t i = 0;
+    for (; i + 4 <= count; i += 4) {
+        for (size_t k = 0; k < 4; ++k) sums[k] += static_cast<double>(a[i + k]) * b[i + k];
     }
+    for (; i < count; ++i) sums[0] += static_cast<double>(a[i]) * b[i];
+    return sums[0] + sums[1] + sums[2] + sums[3];
+}
 
-    // Phase-alignment compensation via Normalized Cross-Correlation (NCC) for voiced overlap
-    size_t headSkip = 0;
-    if (xfadeSamples >= 128 && seg.startSample + xfadeSamples <= mixBuffer.size()) {
-        const double f0 = (seg.overlapF0Hz >= 50.0 && seg.overlapF0Hz <= 1200.0)
-            ? seg.overlapF0Hz
-            : seg.targetF0Hz;
-        const size_t periodSamples = static_cast<size_t>(
-            std::round(static_cast<double>(sampleRate) / std::clamp(f0, 50.0, 1200.0)));
-        const size_t minRequired = std::max(xfadeSamples, seg.targetSamples > 0 ? seg.targetSamples : xfadeSamples);
-        const size_t maxShift = (len > minRequired && len > 64)
-            ? std::min({periodSamples, len - minRequired, len - 65})
-            : 0;
-        const size_t winLen = (maxShift > 0 && len > maxShift)
-            ? std::min({size_t(880), xfadeSamples, len - maxShift})
-            : 0;
+// Only consume the phase margin supplied by the resampler. Never shorten a note.
+size_t phaseShift(const WavtoolSegment& seg, int rate, const float* tail, size_t overlap, size_t length) {
+    if (overlap < 128 || seg.audio.size() <= length) return 0;
+    double f0 = seg.overlapF0Hz;
+    if (!(f0 >= 50.0 && f0 <= 1200.0)) f0 = seg.targetF0Hz;
+    if (!std::isfinite(f0)) return 0;
+    const size_t period = static_cast<size_t>(std::llround(rate / std::clamp(f0, 50.0, 1200.0)));
+    const size_t maxShift = std::min(period, seg.audio.size() - length);
+    const size_t window = std::min<size_t>(880, overlap);
+    const double tailEnergy = dot(tail, tail, window);
+    if (tailEnergy <= 1e-7) return 0;
 
-        if (winLen > 0) {
-            double tailEnergy = 0.0;
-            for (size_t j = 0; j < winLen; ++j) {
-                const double t = static_cast<double>(mixBuffer[seg.startSample + j]);
-                tailEnergy += t * t;
-            }
-            if (tailEnergy > 1e-7) {
-                double rho0 = 0.0;
-                double bestRho = -1.0;
-                size_t bestShift = 0;
-                for (size_t shift = 0; shift <= maxShift; ++shift) {
-                    double dot = 0.0;
-                    double headEnergy = 0.0;
-                    for (size_t j = 0; j < winLen; ++j) {
-                        const double t = static_cast<double>(mixBuffer[seg.startSample + j]);
-                        const double h = static_cast<double>(seg.audio[shift + j]);
-                        dot += t * h;
-                        headEnergy += h * h;
-                    }
-                    if (headEnergy > 1e-7) {
-                        const double rho = dot / std::sqrt(tailEnergy * headEnergy);
-                        if (shift == 0) rho0 = rho;
-                        if (rho > bestRho) {
-                            bestRho = rho;
-                            bestShift = shift;
-                        }
-                    }
-                }
-                if (bestShift > 0 && bestRho >= 0.25 && bestRho > rho0 + 0.02) {
-                    headSkip = bestShift;
-                }
-            }
-        }
-    }
-
-    const size_t rawAvail = len - headSkip;
-    const size_t mixLen = (seg.targetSamples > 0) ? std::min(rawAvail, seg.targetSamples) : rawAvail;
-    if (mixLen == 0) return;
-
-    xfadeSamples = std::min(xfadeSamples, mixLen);
-    if (seg.startSample + mixLen > mixBuffer.size()) {
-        mixBuffer.resize(seg.startSample + mixLen, 0.0f);
-    }
-
-    // Compute correlation rho in [0, 1] across the full crossfade window
-    double xfadeRho = 0.0;
-    if (xfadeSamples > 0) {
-        double dot = 0.0;
-        double tailEnergy = 0.0;
-        double headEnergy = 0.0;
-        for (size_t i = 0; i < xfadeSamples; ++i) {
-            const double t = static_cast<double>(mixBuffer[seg.startSample + i]);
-            const double h = static_cast<double>(seg.audio[headSkip + i]);
-            dot += t * h;
-            tailEnergy += t * t;
-            headEnergy += h * h;
-        }
-        if (tailEnergy > 1e-7 && headEnergy > 1e-7) {
-            xfadeRho = std::clamp(dot / std::sqrt(tailEnergy * headEnergy), 0.0, 1.0);
-        }
-    }
-
-    const size_t edgeFade = std::min<size_t>(mixLen / 4, static_cast<size_t>(std::llround(0.005 * sampleRate)));
-    core::Envelope effEnv = seg.envelope;
-    if (!seg.fadeOutTail && effEnv.p4 > 0.0 && effEnv.p3 <= 0.0) {
-        // P1P4 crossfade: the same fade-out as P2P3, held by the outer point.
-        effEnv.p3 = effEnv.p4;
-        effEnv.v3 = effEnv.v4;
-        effEnv.p4 = 0.0;
-    }
-    if (!seg.fadeOutTail && effEnv.p4 <= 0.0) {
-        effEnv.v4 = effEnv.v3;
-    }
-    const std::vector<double> envCurve = buildYawuEnvelope(effEnv, mixLen, sampleRate);
-    const auto envAt = [&](size_t i) {
-        const size_t envIdx = (seg.targetSamples > 0) ? i : (i + headSkip);
-        return (envIdx < envCurve.size()) ? envCurve[envIdx] : (effEnv.v3 / 100.0);
+    const float* head = seg.audio.data();
+    double energy = dot(head, head, window);
+    const auto correlation = [&](size_t shift) {
+        return energy > 1e-7 ? dot(tail, head + shift, window) / std::sqrt(tailEnergy * energy) : 0.0;
     };
-    // Inside the crossfade the equal-power curve already shapes the attack: lift the
-    // envelope's own fade-in to its level at the crossfade end to avoid a double fade
-    // (which made transitions sound hollow / truncated).
-    const double envAtXfadeEnd = (xfadeSamples > 0 && mixLen > 0) ? envAt(std::min(xfadeSamples, mixLen - 1)) : 0.0;
-    for (size_t i = 0; i < mixLen; ++i) {
-        double env = envAt(i);
-        if (xfadeSamples > 0 && i < xfadeSamples) env = std::max(env, envAtXfadeEnd);
-        double sample = static_cast<double>(seg.audio[i + headSkip]) * env;
-
-        // Smooth 5ms edge fade-out at the end of the segment when requested
-        if (seg.fadeOutTail && edgeFade > 0 && i >= mixLen - edgeFade) {
-            sample *= static_cast<double>(mixLen - 1 - i) / static_cast<double>(edgeFade);
-        }
-
-        if (xfadeSamples > 0 && i < xfadeSamples) {
-            const double t = (static_cast<double>(i) + 0.5) / static_cast<double>(xfadeSamples);
-            const double u = 0.5 - 0.5 * std::cos(kPi * t);
-            const double a = 1.0 - u;
-            const double b = u;
-            const double norm = std::sqrt(std::max(1e-12, a * a + b * b + 2.0 * xfadeRho * a * b));
-            const double fadeOut = a / norm;
-            const double fadeIn = b / norm;
-            mixBuffer[seg.startSample + i] = static_cast<float>(std::clamp(
-                static_cast<double>(mixBuffer[seg.startSample + i]) * fadeOut + sample * fadeIn,
-                -0.98, 0.98));
-        } else {
-            if (xfadeSamples == 0 && edgeFade > 0 && i < edgeFade) {
-                sample *= static_cast<double>(i) / static_cast<double>(edgeFade);
-            }
-            if (xfadeSamples > 0) {
-                mixBuffer[seg.startSample + i] = static_cast<float>(std::clamp(sample, -0.98, 0.98));
-            } else {
-                mixBuffer[seg.startSample + i] = static_cast<float>(std::clamp(
-                    static_cast<double>(mixBuffer[seg.startSample + i]) + sample, -0.98, 0.98));
-            }
+    const double initial = correlation(0);
+    if (initial >= 0.98) return 0;
+    double best = initial;
+    size_t bestShift = 0;
+    for (size_t shift = 1; shift <= maxShift; ++shift) {
+        const double removed = head[shift - 1], added = head[shift - 1 + window];
+        energy += added * added - removed * removed;
+        const double rho = correlation(shift);
+        if (rho > best) {
+            best = rho;
+            bestShift = shift;
         }
     }
+    return best >= 0.25 && best > initial + 0.02 ? bestShift : 0;
+}
 
-    const size_t segEnd = seg.startSample + mixLen;
-    if (xfadeSamples > 0 && segEnd < prevEndSample) {
-        const size_t clearEnd = std::min(prevEndSample, mixBuffer.size());
-        if (segEnd < clearEnd) {
-            std::fill(mixBuffer.begin() + static_cast<ptrdiff_t>(segEnd),
-                      mixBuffer.begin() + static_cast<ptrdiff_t>(clearEnd), 0.0f);
+// Let the crossfade supply the attack/release for ordinary P2P3 or P1P4
+// transitions, keeping an edited onset delay, middle dip or sustained endpoint.
+core::Envelope smoothEnvelope(const WavtoolSegment& seg, size_t overlap, int rate) {
+    auto env = seg.envelope;
+    if (overlap && (env.p1 + env.p2) * rate / 1000.0 <= overlap + 1.0) {
+        if (env.p1 == 0 && env.v1 == 0) env.v1 = env.v2;
+        if (env.p2 == 0 && env.v1 == env.v2) {
+            env.p2 = env.p1;
+            env.p1 = 0;
         }
-        prevEndSample = segEnd;
-    } else {
-        prevEndSample = std::max(prevEndSample, segEnd);
     }
+    if (!seg.fadeOutTail) {
+        if (env.p4 > 0 && env.p3 == 0 && env.v4 == env.v3) {
+            env.p3 = env.p4;
+            env.p4 = 0;
+        }
+        if (env.p4 == 0 && env.v4 == 0) env.v4 = env.v3;
+    }
+    return env;
+}
+
+} // namespace
+
+void YawuWavtool::appendSegment(std::vector<float>& mix, size_t& prevEnd,
+                                int rate, const WavtoolSegment& seg) const {
+    const size_t length = mixLength(seg);
+    if (!length || rate <= 0 || seg.startSample > mix.max_size() - length) return;
+    const size_t overlap = overlapLength(seg, std::min(prevEnd, mix.size()), length);
+    const size_t edge = std::min<size_t>(length / 4, std::llround(0.005 * rate));
+    const double requested = std::max(0.005, seg.overlapSec) * rate;
+    const size_t fade = requested >= overlap ? overlap : static_cast<size_t>(std::llround(requested));
+    const size_t end = seg.startSample + length;
+    if (end > mix.size()) mix.resize(end);
+    float* out = mix.data() + seg.startSample;
+    const float* head = seg.audio.data() + phaseShift(seg, rate, out, fade, length);
+
+    // Correlated waves use complementary gains, unrelated waves equal power.
+    double rho = 0.0;
+    if (fade) {
+        const double t = dot(out, out, fade), h = dot(head, head, fade);
+        if (t > 1e-7 && h > 1e-7) rho = std::clamp(dot(out, head, fade) / std::sqrt(t * h), 0.0, 1.0);
+    }
+    EnvelopeCursor env(smoothEnvelope(seg, fade, rate), length, rate);
+    for (size_t i = 0; i < length; ++i) {
+        double sample = head[i] * env.next(i);
+        if (seg.fadeOutTail && i >= length - edge) sample *= static_cast<double>(length - 1 - i) / edge;
+        if (i < fade) {
+            const double b = 0.5 - 0.5 * std::cos(kPi * (i + 0.5) / fade);
+            const double a = 1.0 - b;
+            const double norm = std::sqrt(a * a + b * b + 2.0 * rho * a * b);
+            sample = (out[i] * a + sample * b) / norm;
+        } else if (!fade) {
+            if (i < edge) sample *= static_cast<double>(i) / edge;
+            sample += out[i];
+        }
+        out[i] = limited(sample, 0.98);
+    }
+    if (end < prevEnd) std::fill(mix.begin() + end, mix.begin() + std::min(prevEnd, mix.size()), 0.0f);
+    prevEnd = end;
+}
+
+void ClassicWavtool::appendSegment(std::vector<float>& mix, size_t& prevEnd,
+                                  int rate, const WavtoolSegment& seg) const {
+    const size_t length = mixLength(seg);
+    if (!length || rate <= 0 || seg.startSample > mix.max_size() - length) return;
+    const size_t end = seg.startSample + length;
+    if (end > mix.size()) mix.resize(end);
+    EnvelopeCursor env(seg.envelope, length, rate);
+    float* out = mix.data() + seg.startSample;
+    for (size_t i = 0; i < length; ++i) {
+        out[i] = limited(out[i] + seg.audio[i] * env.next(i), 1.0);
+    }
+    prevEnd = std::max(prevEnd, end);
 }
 
 ExternalWavtool::ExternalWavtool(std::string executablePath)
@@ -289,55 +270,60 @@ std::string ExternalWavtool::name() const {
     return std::filesystem::path(m_executablePath).filename().string();
 }
 
-void ExternalWavtool::appendSegment(std::vector<float>& mixBuffer, size_t& prevEndSample,
-                                    int sampleRate, const WavtoolSegment& seg) const {
+void ExternalWavtool::appendSegment(std::vector<float>& mix, size_t& prevEnd,
+                                    int rate, const WavtoolSegment& seg) const {
     namespace fs = std::filesystem;
-    if (m_executablePath.empty() || seg.audio.empty()) return;
+    const size_t length = mixLength(seg);
+    if (!length || rate <= 0 || seg.startSample > mix.max_size() - length) return;
 
-    const fs::path inWav = core::uniqueTempPath("wt_in_", ".wav");
-    const fs::path outWav = core::uniqueTempPath("wt_out_", ".wav");
+    // wavtool edits the tail of an existing file. Supply just the shared
+    // frames, otherwise it discards the incoming prefix before frame zero.
+    const size_t overlap = overlapLength(seg, std::min(prevEnd, mix.size()), length);
+    const fs::path input = core::uniqueTempPath("wt_in_", ".wav");
+    const fs::path output = core::uniqueTempPath("wt_out_", ".wav");
+    const auto writeTail = [&]() {
+        if (!overlap) return true;
+        const auto start = mix.begin() + seg.startSample;
+        return core::saveWavFile16(output.string(), rate, {start, start + overlap});
+    };
 
-    if (inWav.empty() || outWav.empty() || !core::saveWavFile16(inWav.string(), sampleRate, seg.audio)) {
-        BuiltinWavtool().appendSegment(mixBuffer, prevEndSample, sampleRate, seg);
+    // The resampler and the scheduler have already trimmed STP and any
+    // negative start. Pass the full length, including the overlap, only once.
+    const auto& e = seg.envelope;
+    const auto number = [](double value) {
+        char buf[64];
+        const auto r = std::to_chars(buf, buf + sizeof(buf), value);
+        return std::string(buf, r.ptr);
+    };
+    const std::vector<std::string> args = {
+        output.string(), input.string(), "0", number(length * 1000.0 / rate),
+        number(e.p1), number(e.p2), number(e.p3), number(e.v1), number(e.v2), number(e.v3), number(e.v4),
+        number(overlap * 1000.0 / rate), number(e.p4), number(e.p5), number(e.v5)
+    };
+
+    // Tools round the length from milliseconds in their own way: up to 1 ms is the same note.
+    const size_t slack = static_cast<size_t>(rate) / 1000;
+    core::WavData processed;
+    const bool ok = !input.empty() && !output.empty() && core::saveWavFile16(input.string(), rate, seg.audio)
+                 && writeTail() && runExternalTool(m_executablePath, args)
+                 && core::loadWavFile(output.string(), processed) && processed.sampleRate == rate
+                 && processed.samples.size() + slack >= length && processed.samples.size() <= length + slack;
+
+    std::error_code ec;
+    fs::remove(input, ec);
+    fs::remove(output, ec);
+    if (!ok) {
+        ClassicWavtool().appendSegment(mix, prevEnd, rate, seg);
         return;
     }
 
-    // Classic UTAU wavtool CLI:
-    // <out_wav> <in_wav> <stp> <length> <p1> <p2> <p3> <v1> <v2> <v3> <v4> <overlap> <p4> <p5> <v5>
-    const std::vector<std::string> args = {
-        outWav.string(),
-        inWav.string(),
-        std::to_string(seg.stpMs),
-        std::to_string(seg.durationSec * 1000.0),
-        std::to_string(seg.envelope.p1),
-        std::to_string(seg.envelope.p2),
-        std::to_string(seg.envelope.p3),
-        std::to_string(seg.envelope.v1),
-        std::to_string(seg.envelope.v2),
-        std::to_string(seg.envelope.v3),
-        std::to_string(seg.envelope.v4),
-        std::to_string(seg.overlapSec * 1000.0),
-        std::to_string(seg.envelope.p4),
-        std::to_string(seg.envelope.p5),
-        std::to_string(seg.envelope.v5)
-    };
-
-    core::WavData processed;
-    const bool ok = runExternalTool(m_executablePath, args) && fs::exists(outWav) &&
-                    core::loadWavFile(outWav.string(), processed) && !processed.samples.empty();
-
-    std::error_code ec;
-    fs::remove(inWav, ec);
-    fs::remove(outWav, ec);
-
-    if (ok) {
-        WavtoolSegment directSeg = seg;
-        directSeg.audio = std::move(processed.samples);
-        directSeg.envelope = core::Envelope{}; // External wavtool already shaped envelope
-        YawuWavtool().appendSegment(mixBuffer, prevEndSample, sampleRate, directSeg);
-    } else {
-        YawuWavtool().appendSegment(mixBuffer, prevEndSample, sampleRate, seg);
-    }
+    // The tool already applied both the envelope and the overlap.
+    processed.samples.resize(length, 0.0f);
+    const size_t end = seg.startSample + length;
+    if (end > mix.size()) mix.resize(end);
+    std::transform(processed.samples.begin(), processed.samples.end(), mix.begin() + seg.startSample,
+                   [](float sample) { return limited(sample, 1.0); });
+    prevEnd = std::max(prevEnd, end);
 }
 
 } // namespace utau::audio

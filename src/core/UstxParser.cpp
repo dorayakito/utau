@@ -15,6 +15,15 @@
 namespace utau::core {
 namespace {
 
+/// YAML strings may span lines; a .ust field cannot, and the project could then not be saved.
+std::string singleLine(std::string text) {
+    for (char& c : text) {
+        if (c == '\r' || c == '\n' || c == '\0') c = ' ';
+    }
+    return text;
+}
+
+
 // A project file can come from someone else: refuse anything implausibly large before parsing.
 constexpr std::uintmax_t kMaxUstxBytes = 32ull * 1024 * 1024;
 constexpr int kMaxNotesPerPart = 200000;
@@ -117,7 +126,7 @@ bool loadUstxFile(const std::string& filePath, UstxImportResult& out, std::strin
 
     Project& project = out.project;
     project = Project{};
-    project.name = readOr<std::string>(root, "name", "Untitled");
+    project.name = singleLine(readOr<std::string>(root, "name", "Untitled"));
     project.tracks.clear();
 
     // Tempo: the first tempo marker sets the project tempo; later markers are not imported.
@@ -136,7 +145,7 @@ bool loadUstxFile(const std::string& filePath, UstxImportResult& out, std::strin
         for (const auto& t : tracks) {
             Track track;
             track.id = id++;
-            track.name = readKey<std::string>(t, "track_name", "trackName", "Track " + std::to_string(track.id));
+            track.name = singleLine(readKey<std::string>(t, "track_name", "trackName", "Track " + std::to_string(track.id)));
             project.tracks.push_back(std::move(track));
         }
     }
@@ -172,7 +181,7 @@ bool loadUstxFile(const std::string& filePath, UstxImportResult& out, std::strin
                 note.startTick = partPos + std::max(0, readOr<int>(n, "position", 0));
                 note.lengthTicks = std::max(1, readOr<int>(n, "duration", kTicksPerBeat));
                 note.noteNum = std::clamp(readOr<int>(n, "tone", 60), 0, 127);
-                note.lyric = readOr<std::string>(n, "lyric", "a");
+                note.lyric = singleLine(readOr<std::string>(n, "lyric", "a"));
                 if (note.lyric.empty()) note.lyric = "a";
                 readVibrato(n["vibrato"], note);
                 const int relPos = readOr<int>(n, "position", 0);

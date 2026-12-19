@@ -43,6 +43,8 @@ include(GNUInstallDirs)
 # ---------------------------------------------------------------------------
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
+# Part of libc on glibc, a separate library on macOS.
+find_package(Iconv REQUIRED)
 
 file(GLOB UTAU_WORLD_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/src/*.cpp)
 add_library(world_core STATIC ${UTAU_WORLD_SOURCES})
@@ -103,6 +105,8 @@ target_link_libraries(classic_engines PRIVATE world_core pyin)
 target_compile_options(classic_engines PRIVATE -Wall -Wextra $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
 add_library(utau_core STATIC
+    src/core/AtomicFile.cpp
+    src/core/AtomicFile.hpp
     src/core/Archive.cpp
     src/core/Archive.hpp
     src/core/AutoPitch.cpp
@@ -148,7 +152,7 @@ target_include_directories(utau_core PUBLIC
 )
 # ONNX Runtime: headers only. The library is downloaded by the AutoPitch feature and dlopen'ed.
 target_include_directories(utau_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/include)
-target_link_libraries(utau_core PUBLIC yaml-cpp::yaml-cpp ZLIB::ZLIB ${CMAKE_DL_LIBS})
+target_link_libraries(utau_core PUBLIC yaml-cpp::yaml-cpp ZLIB::ZLIB Iconv::Iconv ${CMAKE_DL_LIBS})
 
 target_compile_options(utau_core PRIVATE
     -Wall -Wextra -Wpedantic
@@ -162,6 +166,8 @@ add_library(utau_audio STATIC
     src/audio/CrossfadeTools.cpp
     src/audio/CrossfadeTools.hpp
     src/audio/DspUtils.hpp
+    src/audio/NoteRenderQueue.cpp
+    src/audio/NoteRenderQueue.hpp
     src/audio/RateConverter.cpp
     src/audio/RateConverter.hpp
     src/audio/Resampler.cpp
@@ -261,12 +267,25 @@ target_compile_options(utau-rt PRIVATE
     $<$<NOT:$<CONFIG:Debug>>:-O2 -ffunction-sections -fdata-sections>
 )
 
-target_link_options(utau-rt PRIVATE
-    $<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections -Wl,-O1 -s>
-)
+if(APPLE)
+    target_link_options(utau-rt PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wl,-dead_strip>)
+else()
+    target_link_options(utau-rt PRIVATE
+        $<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections -Wl,-O1 -s>
+    )
+endif()
 
-# The tests are kept out of the repository; they are built only where the folder exists.
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/CoreTests.cpp)
+include(CTest)
+if(BUILD_TESTING)
+    foreach(suite Render Wavtool Pitch Ust)
+        add_executable(utau_${suite}_tests tests/${suite}Tests.cpp)
+        target_link_libraries(utau_${suite}_tests PRIVATE utau_audio)
+        add_test(NAME ${suite}Tests COMMAND utau_${suite}_tests)
+    endforeach()
+endif()
+
+# Optional development suites that depend on local voicebanks.
+if(BUILD_TESTING AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/CoreTests.cpp)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     enable_testing()
 

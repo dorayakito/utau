@@ -11,6 +11,7 @@
 #include "tainah.h"
 
 #include <span>
+#include <charconv>
 #include <numbers>
 #include <functional>
 #include <algorithm>
@@ -415,8 +416,22 @@ std::vector<float> ExternalResampler::resample(const ResampleRequest& req) const
     // Round required length up to 50ms boundary (classic UTAU resampler convention)
     const int reqLenMs = static_cast<int>(std::ceil((req.durationMs + 50.0) / 50.0) * 50.0);
     const std::string pitchStr = core::midiToUtauNoteName(req.targetNoteNum);
-    const std::string tempoStr = "!" + std::to_string(static_cast<int>(std::round(req.tempo)));
-    const std::string pbStr = core::encodeUtauPitchBend(req.pitchCurveCents);
+    // The CLI clock is five ticks, whereas native pitch data uses five milliseconds.
+    const double tempo = std::clamp(req.tempo, 20.0, 1000.0);
+    char tempoText[48];
+    const auto tempoEnd = std::to_chars(tempoText, tempoText + sizeof tempoText, tempo);
+    const std::string tempoStr = "!" + std::string(tempoText, tempoEnd.ptr);
+    const double intervalMs = 5.0 * 60000.0 / (tempo * core::kTicksPerBeat);
+    std::vector<int> pitch;
+    if (!req.pitchCurveCents.empty()) {
+        const auto count = static_cast<size_t>(std::ceil(req.durationMs / intervalMs));
+        pitch.reserve(count);
+        for (size_t i = 0; i < count; ++i) {
+            const double cents = samplePitchCurveCents(req.pitchCurveCents, i * intervalMs);
+            pitch.push_back(static_cast<int>(std::round(cents)));
+        }
+    }
+    const std::string pbStr = core::encodeUtauPitchBend(pitch);
     const std::string flagsStr = req.flags.empty() ? " " : req.flags;
 
     const std::vector<std::string> args = {

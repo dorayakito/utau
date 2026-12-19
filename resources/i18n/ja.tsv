@@ -178,6 +178,8 @@ Load oto.ini	oto.ini を読み込む
 oto.ini (oto.ini);;INI (*.ini);;All Files (*)	oto.ini (oto.ini);;INI (*.ini);;すべてのファイル (*)
 Loaded %1 oto.ini entries	oto.ini の項目を %1 個読み込みました
 Select Voicebank Folder	音源フォルダを選択
+No UTAU voicebank (oto.ini) in %1.	%1 に UTAU 音源（oto.ini）がありません。
+No UTAU voicebank (oto.ini) in %1. Showing the ones in %2.	%1 に UTAU 音源（oto.ini）がありません。%2 の音源を表示しています。
 (Select Singer)	（音源を選択）
 Voicebank '%1' loaded (%2 entries)	音源「%1」を読み込みました（%2 項目）
 Saved oto.ini and applied changes to voicebank and Piano Roll.	oto.ini を保存し、音源とピアノロールに反映しました。
@@ -216,6 +218,8 @@ Applies after restart.	再起動後に反映されます。
 Language:	言語:
 Engine	エンジン
 External	外部
+wavtool-yawu (smooth transitions)	wavtool-yawu（滑らかなつなぎ）
+wavtool-yawu (classic envelopes)	wavtool-yawu（従来のエンベロープ）
 Browse...	参照...
 Select External Resampler	外部リサンプラーを選択
 DIO (fast)	DIO（高速）
@@ -229,6 +233,8 @@ Notes	ノート
 No limit	制限なし
 Longer stretches use Tainah.	これより長い伸長は Tainah を使います。
 PSOLA stretch limit:	PSOLA の伸長上限:
+From oto.ini	oto.ini に従う
+Lengthens overlaps of the oto.ini that are shorter than this.	oto.ini のオーバーラップがこの値より短い場合に延長します。
 Min crossfade:	最小クロスフェード:
 Wine found: .exe tools work.	Wine あり: .exe ツールが使えます。
 Wine not found: Linux tools only.	Wine なし: Linux 用ツールのみ使えます。

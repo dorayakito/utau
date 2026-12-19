@@ -191,20 +191,9 @@ void MainWindow::onNewProject() {
     statusBar()->showMessage(T("New project created."));
 }
 
-// Automation curves live beside the .ust in "<name>.ust.curves.json". UST has no field for them,
-// so they are keyed by track index, note start tick and note number. Moving or retyping a note
-// detaches its curves: that is the limit of this sidecar format.
+// Old projects stored automation by track, tick and pitch in a JSON sidecar.
+// New saves (including recovery copies) carry the curves in the UST itself.
 namespace {
-
-QString curveSidecarPath(const QString& ustPath) {
-    return ustPath + ".curves.json";
-}
-
-QJsonArray curvePointsJson(const std::vector<core::ValuePoint>& pts) {
-    QJsonArray arr;
-    for (const auto& pt : pts) arr.append(QJsonArray{pt.offsetMs, pt.value});
-    return arr;
-}
 
 std::vector<core::ValuePoint> curvePointsFrom(const QJsonValue& v) {
     std::vector<core::ValuePoint> pts;
@@ -215,46 +204,30 @@ std::vector<core::ValuePoint> curvePointsFrom(const QJsonValue& v) {
     return pts;
 }
 
-void writeCurveSidecar(const QString& ustPath, const core::Project& project) {
-    QJsonArray entries;
-    for (size_t t = 0; t < project.tracks.size(); ++t) {
-        for (const auto& n : project.tracks[t].notes) {
-            if (n.intensityCurve.empty() && n.modulationCurve.empty()) continue;
-            QJsonObject o;
-            o["track"] = static_cast<int>(t);
-            o["startTick"] = n.startTick;
-            o["noteNum"] = n.noteNum;
-            if (!n.intensityCurve.empty()) o["intensity"] = curvePointsJson(n.intensityCurve);
-            if (!n.modulationCurve.empty()) o["modulation"] = curvePointsJson(n.modulationCurve);
-            entries.append(o);
-        }
-    }
-    const QString path = curveSidecarPath(ustPath);
-    if (entries.isEmpty()) {
-        QFile::remove(path); // no curves left: a stale sidecar must not bring them back
-        return;
-    }
+bool readLegacyCurves(const QString& path, core::Project& project) {
     QFile file(path);
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        file.write(QJsonDocument(QJsonObject{{"version", 1}, {"notes", entries}}).toJson(QJsonDocument::Indented));
-    }
-}
-
-void readCurveSidecar(const QString& ustPath, core::Project& project) {
-    QFile file(curveSidecarPath(ustPath));
-    if (!file.open(QIODevice::ReadOnly)) return;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    for (const auto& entry : doc.object()["notes"].toArray()) {
-        const QJsonObject o = entry.toObject();
+    if (!file.exists()) return true;
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const auto bytes = file.read(core::kMaxUstBytes + 1);
+    if (bytes.size() > static_cast<qsizetype>(core::kMaxUstBytes) || file.error() != QFile::NoError) return false;
+    const QJsonValue entries = QJsonDocument::fromJson(bytes).object().value("notes");
+    if (!entries.isArray()) return false;
+    for (const auto& entry : entries.toArray()) {
+        const auto o = entry.toObject();
         const int t = o["track"].toInt(-1);
         if (t < 0 || t >= static_cast<int>(project.tracks.size())) continue;
-        for (auto& n : project.tracks[t].notes) {
-            if (n.startTick != o["startTick"].toInt() || n.noteNum != o["noteNum"].toInt()) continue;
-            n.intensityCurve = curvePointsFrom(o["intensity"]);
-            n.modulationCurve = curvePointsFrom(o["modulation"]);
+        auto& notes = project.tracks[t].notes;
+        const int tick = o["startTick"].toInt(-1);
+        auto it = std::lower_bound(notes.begin(), notes.end(), tick,
+                                   [](const auto& n, int pos) { return n.startTick < pos; });
+        for (; it != notes.end() && it->startTick == tick; ++it) {
+            if (it->noteNum != o["noteNum"].toInt(-1)) continue;
+            it->intensityCurve = curvePointsFrom(o["intensity"]);
+            it->modulationCurve = curvePointsFrom(o["modulation"]);
             break;
         }
     }
+    return true;
 }
 
 } // namespace
@@ -306,10 +279,21 @@ void MainWindow::openUstPath(const QString& path) {
         return;
     }
 
+    core::Project loaded;
+    bool embeddedCurves;
+    if (!core::loadUstFile(path.toStdString(), loaded, embeddedCurves)) {
+        QMessageBox::warning(this, T("Import Failed"),
+                             T("Cannot open %1. Check the file format, size and permissions.").arg(path));
+        return;
+    }
+    const auto sidecar = path + ".curves.json";
+    if (!embeddedCurves && !readLegacyCurves(sidecar, loaded)) {
+        QMessageBox::warning(this, T("Import Failed"),
+                             T("Could not load the automation curves from %1.").arg(sidecar));
+    }
     onStop();
     m_currentUstPath = path;
-    m_project = core::loadUstFile(path.toStdString());
-    readCurveSidecar(path, m_project);
+    m_project = std::move(loaded);
     applyProjectToUi();
     resetHistory();
 
@@ -341,6 +325,8 @@ void MainWindow::onAutosave() {
     const QString path = dir + "/" + base + ".recovery.ust";
     if (core::saveUstFile(path.toStdString(), m_project)) {
         statusBar()->showMessage(T("Recovery copy saved: %1").arg(path), 3000);
+    } else {
+        statusBar()->showMessage(T("Could not write the .ust file.") + " " + path, 6000);
     }
 }
 
@@ -354,7 +340,6 @@ void MainWindow::onSaveUstAs() {
 bool MainWindow::saveUstToPath(const QString& path) {
     syncActiveTrackFromRoll();
     if (core::saveUstFile(path.toStdString(), m_project)) {
-        writeCurveSidecar(path, m_project);
         m_currentUstPath = path;
         m_settings.addRecentProject(path);
         m_settings.save();

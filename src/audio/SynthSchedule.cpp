@@ -24,10 +24,11 @@ std::vector<int> buildPitchCurveCents(const std::vector<core::Note>& sortedNotes
     // before this one ends. pitchLineAtTime follows the line across them, as the piano roll does.
     const int noteNum = sortedNotes[noteIndex].noteNum;
     const size_t steps = static_cast<size_t>(std::max(1.0, std::ceil((durationSec * 1000.0) / 5.0)));
+    core::PitchCursor pitchLine(sortedNotes, noteIndex, tempo, mode2);
     std::vector<int> curve(steps, 0);
     for (size_t i = 0; i < steps; ++i) {
         const double tSec = startSec + static_cast<double>(i) * 0.005;
-        const double pitch = core::pitchLineAtTime(sortedNotes, noteIndex, tSec, tempo, mode2);
+        const double pitch = pitchLine.at(tSec);
         curve[i] = static_cast<int>(std::round((pitch - noteNum) * 100.0));
     }
     return curve;
@@ -35,9 +36,15 @@ std::vector<int> buildPitchCurveCents(const std::vector<core::Note>& sortedNotes
 
 namespace {
 
+// Consonant velocity stretches the recorded lead-in on the same time scale
+// as the resamplers. Explicit UST timings already refer to the output.
+double consonantStretch(const core::Note& note) {
+    return std::exp2(1.0 - std::clamp(note.velocity, 0, 200) / 100.0);
+}
+
 /// Crossfade length wanted at the head of `nxt`. An explicit VoiceOverlap is honoured
-/// (5 ms anti-click floor). Otherwise very short oto overlaps are lengthened up to
-/// kMinAutoCrossfadeSec, capped at 80% of the preutterance so the previous note never
+/// (5 ms anti-click floor). Otherwise it is the overlap of the oto.ini. If the user set a
+/// minimum, shorter overlaps are lengthened up to it, capped at 80% of the preutterance so the previous note never
 /// sounds past the incoming vowel onset (keeps plosives like "k" crisp).
 double desiredCrossfadeSec(const ScheduledNote& nxt, double minCrossfadeSec) {
     constexpr double kAntiClickSec = 0.005;
@@ -52,7 +59,7 @@ double desiredCrossfadeSec(const ScheduledNote& nxt, double minCrossfadeSec) {
 /// no transition exists (e.g. VCV or CV banks) the schedule is left unchanged.
 void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<core::Note>& sorted,
                          VoicebankCache& cache, double projectTempo) {
-    if (sched.size() < 1) return;
+    if (sched.empty() || !cache.autoVcv()) return;
     std::vector<ScheduledNote> out;
     out.reserve(sched.size() * 2);
 
@@ -79,6 +86,7 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
             const core::OtoEntry* vo = cache.findAlias(key, curNote.noteNum);
             std::shared_ptr<const core::WavData> vwav = vo ? cache.getWav(vo->wavFile) : nullptr;
             if (vo && vwav) {
+                const double stretch = consonantStretch(curNote);
                 ScheduledNote vc;
                 vc.origIdx = cur.origIdx;
                 vc.noteTempo = cur.noteTempo;
@@ -92,7 +100,7 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
                 // be written before already-emitted audio (streaming assumes item starts never decrease).
                 // Prefer a longer transition head, up to the room the previous note leaves, and only
                 // then shorten the CV's own preutter.
-                vc.preutterSec = std::min(std::max(std::max(0.0, vo->preutteranceMs / 1000.0), cur.preutterSec),
+                vc.preutterSec = std::min(std::max(std::max(0.0, vo->preutteranceMs * stretch / 1000.0), cur.preutterSec),
                                           headroom);
                 if (cur.nominalStartSec - cur.preutterSec < vc.nominalStartSec - vc.preutterSec) {
                     cur.preutterSec = std::max(0.0, vc.preutterSec);
@@ -100,9 +108,9 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
                 }
                 // The note's own overlap is its crossfade with the previous note, which is now the
                 // transition's. Between the transition and the syllable it stays automatic.
-                vc.overlapSec = cur.overlapExplicit ? cur.overlapSec : std::max(0.0, vo->overlapMs / 1000.0);
+                vc.overlapSec = cur.overlapExplicit ? cur.overlapSec : std::max(0.0, vo->overlapMs * stretch / 1000.0);
                 vc.overlapExplicit = cur.overlapExplicit;
-                cur.overlapSec = std::min(std::max(0.0, cur.oto->overlapMs / 1000.0), cur.preutterSec);
+                cur.overlapSec = std::min(std::max(0.0, cur.oto->overlapMs * stretch / 1000.0), cur.preutterSec);
                 cur.overlapExplicit = false;
                 vc.durSec = std::max(0.05, cur.preutterSec + 0.02);
                 vc.nominalEndSec = vc.nominalStartSec + vc.durSec;
@@ -126,7 +134,17 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
     std::vector<ScheduledNote> sched;
     sched.reserve(sorted.size());
 
-    for (size_t origIdx = 0; origIdx < sorted.size(); ++origIdx) {
+    // A seek still needs the preceding phoneme for VCV and resumed "+" notes.
+    // Resolve context before clipping the already elapsed audio below.
+    size_t first = 0;
+    if (startTick > 0) {
+        while (first < sorted.size() && sorted[first].startTick + sorted[first].lengthTicks <= startTick) ++first;
+        while (first > 0) {
+            const auto& lyric = sorted[--first].lyric;
+            if (lyric != "R" && lyric != "r" && !lyric.empty() && !core::isContinuationLyric(lyric)) break;
+        }
+    }
+    for (size_t origIdx = first; origIdx < sorted.size(); ++origIdx) {
         const auto& note = sorted[origIdx];
         if (note.lyric == "R" || note.lyric == "r" || note.lyric.empty()) {
             continue;
@@ -136,9 +154,6 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
         size_t lastIdx = origIdx;
         while (core::isTiedToPrevious(sorted, lastIdx + 1, project.tempo)) ++lastIdx;
         const core::Note& lastNote = sorted[lastIdx];
-        if (lastNote.startTick + lastNote.lengthTicks <= startTick) {
-            continue;
-        }
 
         ScheduledNote item;
         item.origIdx = origIdx;
@@ -173,14 +188,15 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
         }
         item.isFallback = !(item.oto && item.wav);
 
+        const double stretch = consonantStretch(note);
         if (!item.isFallback) {
             item.preutterSec = note.preUtteranceOverrideMs.has_value()
                 ? std::max(0.0, *note.preUtteranceOverrideMs / 1000.0)
-                : std::max(0.0, item.oto->preutteranceMs / 1000.0);
+                : std::max(0.0, item.oto->preutteranceMs * stretch / 1000.0);
             item.overlapExplicit = note.voiceOverlapOverrideMs.has_value();
             item.overlapSec = note.voiceOverlapOverrideMs.has_value()
                 ? std::max(0.0, *note.voiceOverlapOverrideMs / 1000.0)
-                : std::max(0.0, item.oto->overlapMs / 1000.0);
+                : std::max(0.0, item.oto->overlapMs * stretch / 1000.0);
         } else {
             item.preutterSec = 0.0;
             item.overlapSec = 0.0;
@@ -201,12 +217,11 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
             }
 
             if (item.preutterSec > availPrevSec && item.preutterSec > 1e-4) {
-                const double scale = availPrevSec / item.preutterSec;
-                item.stpExtraMs = (item.preutterSec - availPrevSec) * 1000.0;
+                item.stpExtraMs = (item.preutterSec - availPrevSec) * 1000.0 / stretch;
                 // The skipped head (stp) keeps the sample's own timing: the lead-in becomes what fits,
                 // and the crossfade with the previous note is limited to that lead-in instead of
                 // being squeezed. The previous note then keeps sounding until this note starts.
-                item.preutterSec *= scale;
+                item.preutterSec = availPrevSec;
                 item.overlapSec = std::min(item.overlapSec, item.preutterSec);
             }
             if (gapTicks < 0 && item.nominalStartSec - item.preutterSec < sched[k - 1].actualStartSec + 0.01) {
@@ -242,9 +257,7 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
     insertVcTransitions(sched, sorted, cache, project.tempo);
 
     // Right-to-left resolution of actualEndSec[k], effOverlapSec[k+1], and hasNextOverlap[k]
-    bool pruned = true;
-    while (pruned && !sched.empty()) {
-        pruned = false;
+    if (!sched.empty()) {
         const size_t n = sched.size();
         for (auto& s : sched) {
             s.effOverlapSec = s.overlapSec;
@@ -267,14 +280,7 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
             }
         }
 
-        for (size_t k = 0; k < sched.size();) {
-            if (sched[k].actualEndSec <= 0.0) {
-                sched.erase(sched.begin() + static_cast<ptrdiff_t>(k));
-                pruned = true;
-            } else {
-                ++k;
-            }
-        }
+        std::erase_if(sched, [](const auto& s) { return s.actualEndSec <= 0.0; });
     }
 
     return sched;

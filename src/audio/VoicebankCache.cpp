@@ -138,6 +138,57 @@ void VoicebankCache::setVoicebank(const core::Voicebank& vb) {
     }
 }
 
+bool isUtauVoicebank(const std::string& dirPath) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::recursive_directory_iterator it(dirPath, fs::directory_options::skip_permission_denied, ec);
+    for (const fs::recursive_directory_iterator end; !ec && it != end; it.increment(ec)) {
+        std::error_code typeEc;
+        if (toLowerAscii(it->path().filename().string()) == "oto.ini" && it->is_regular_file(typeEc)) return true;
+    }
+    return false;
+}
+
+namespace {
+
+/// Adds the voicebanks in `dir`. Returns true if it is a singer with a character.txt, or a folder
+/// that groups them. A plain folder with an oto.ini may be just one pitch of its parent.
+bool collectSingers(const std::filesystem::path& dir, int depth, std::vector<std::string>& out) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> subdirs;
+    bool character = false, oto = false;
+    std::error_code ec;
+    fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec);
+    for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+        const std::string name = toLowerAscii(it->path().filename().string());
+        std::error_code typeEc;
+        if (it->is_directory(typeEc)) subdirs.push_back(it->path());
+        else if (name == "character.txt") character = true;
+        else if (name == "oto.ini") oto = true;
+    }
+    // Below the chosen folder a character.txt settles it. The chosen folder may hold a stray one.
+    if ((!character || depth == 0) && depth < 3) {
+        bool group = depth == 0 && !character && !oto;
+        std::vector<std::string> inside;
+        for (const auto& sub : subdirs) group = collectSingers(sub, depth + 1, inside) || group;
+        if (group) {
+            out.insert(out.end(), inside.begin(), inside.end());
+            return true;
+        }
+    }
+    if (isUtauVoicebank(dir.string())) out.push_back(dir.string());
+    return character;
+}
+
+} // namespace
+
+std::vector<std::string> findUtauSingers(const std::string& rootDir) {
+    std::vector<std::string> out;
+    if (!rootDir.empty()) collectSingers(rootDir, 0, out);
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
 bool VoicebankCache::loadDirectory(const std::string& dirPath, core::Voicebank& outVb) {
     namespace fs = std::filesystem;
     if (!fs::exists(dirPath) || !fs::is_directory(dirPath)) {
