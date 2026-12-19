@@ -65,7 +65,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
     setupShortcuts();
     applySettings();
-    scanSingersFolder();
+    const QString singersWarning = scanSingersFolder();
     loadDemoProject();
 
     if (!m_settings.lastVoicebankDir.isEmpty() && QFileInfo::exists(m_settings.lastVoicebankDir)) {
@@ -78,8 +78,8 @@ MainWindow::MainWindow(QWidget* parent)
         }
     }
 
-    statusBar()->showMessage(T("Ready. Engine: %1 | Press F1 for shortcuts.")
-                                 .arg(QString::fromStdString(m_synth.resamplerName())));
+    statusBar()->showMessage(!singersWarning.isEmpty() ? singersWarning
+        : T("Ready. Engine: %1 | Press F1 for shortcuts.").arg(QString::fromStdString(m_synth.resamplerName())));
     QTimer::singleShot(0, m_pianoRoll, [this]() {
         m_pianoRoll->setFocus(Qt::OtherFocusReason);
     });
@@ -192,6 +192,8 @@ void MainWindow::applySettings() {
 
     if (m_settings.wavtoolMode == 1 && !m_settings.externalWavtoolPath.isEmpty()) {
         m_synth.setWavtool(std::make_shared<audio::ExternalWavtool>(m_settings.externalWavtoolPath.toStdString()));
+    } else if (m_settings.wavtoolMode == 2) {
+        m_synth.setWavtool(std::make_shared<audio::ClassicWavtool>());
     } else {
         m_synth.setWavtool(std::make_shared<audio::BuiltinWavtool>());
     }
@@ -412,7 +414,7 @@ void MainWindow::onOpenSettings() {
     m_settings = dlg.settings();
     m_settings.save();
     applySettings();
-    scanSingersFolder();
+    if (!scanSingersFolder().isEmpty()) return; // the warning matters more than the summary below
     statusBar()->showMessage(T("Settings saved. Resampler: %1 | Wavtool: %2")
                                  .arg(QString::fromStdString(m_synth.resamplerName()))
                                  .arg(QString::fromStdString(m_synth.wavtoolName())));
@@ -580,6 +582,7 @@ void MainWindow::syncTimingFields() {
     const QSignalBlocker blocker(m_stpSpin);
     m_stpSpin->setEnabled(note != nullptr);
     m_stpSpin->setValue(note ? note->stpMs : 0.0);
+    for (const QDoubleSpinBox* box : {m_preutterSpin, m_overlapSpin, m_stpSpin}) m_inspectorShown[box] = box->value();
 }
 
 void MainWindow::onNotesChanged() {
@@ -630,47 +633,81 @@ void MainWindow::syncInspectorFromNote(int noteId) {
         m_lyricEdit->clear();
         m_noteFlagsEdit->clear();
     }
+    for (const QSpinBox* box : {m_noteNumSpin, m_lengthSpin, m_intensitySpin, m_velocitySpin, m_modulationSpin}) {
+        m_inspectorShown[box] = box->value();
+    }
+    for (const QDoubleSpinBox* box : {m_portamentoSpin, m_vibratoSpin, m_vibDepthSpin, m_vibPeriodSpin, m_vibFadeInSpin,
+                                      m_vibFadeOutSpin, m_vibPhaseSpin, m_vibOffsetSpin, m_vibVolLinkSpin}) {
+        m_inspectorShown[box] = box->value();
+    }
     m_updatingInspector = false;
 }
 
 void MainWindow::onInspectorEdited() {
     if (m_updatingInspector) return;
-    const int id = m_pianoRoll->selectedNoteId();
-    auto* existing = m_pianoRoll->findNoteById(id);
-    if (!existing) return;
+    const int activeId = m_pianoRoll->selectedNoteId();
+    const auto* active = m_pianoRoll->findNoteById(activeId);
+    if (!active) return;
 
-    core::Note updated = *existing;
-    updated.lyric = m_lyricEdit->text().toStdString();
-    updated.noteNum = m_noteNumSpin->value();
-    updated.lengthTicks = m_lengthSpin->value();
-    updated.intensity = m_intensitySpin->value();
-    updated.velocity = m_velocitySpin->value();
-    updated.modulation = m_modulationSpin->value();
-    const double newPort = m_portamentoSpin->value();
-    if (std::abs(newPort - updated.portamentoMs) > 0.01 && updated.pitchPoints.size() == 1) {
-        updated.pbsTimeMs = -newPort * 0.5;
-        updated.pitchPoints[0].widthMs = std::max(1.0, newPort);
-    }
-    updated.portamentoMs = newPort;
-    updated.vibratoLengthPct = m_vibratoSpin->value();
-    updated.vibratoDepthCents = m_vibDepthSpin->value();
-    updated.vibratoPeriodMs = m_vibPeriodSpin->value();
-    updated.vbrFadeInPct = m_vibFadeInSpin->value();
-    updated.vbrFadeOutPct = m_vibFadeOutSpin->value();
-    updated.vbrPhasePct = m_vibPhaseSpin->value();
-    updated.vbrPitchOffsetPct = m_vibOffsetSpin->value();
-    updated.vibratoVolLinkPct = m_vibVolLinkSpin->value();
-    updated.flags = m_noteFlagsEdit->text().toStdString();
-    // Written only when changed here, so the rounding of the boxes never alters a note.
-    const auto store = [](const QDoubleSpinBox* box, std::optional<double>& value) {
-        if (box->value() <= box->minimum()) value.reset();
-        else if (!value || std::abs(*value - box->value()) > 0.06) value = std::max(0.0, box->value());
+    // Only what was edited here is written: the other values of each selected note stay its own,
+    // and the rounding of the boxes never alters a note.
+    const auto edited = [this](const auto* box) {
+        const auto it = m_inspectorShown.find(box);
+        return it == m_inspectorShown.end() || std::abs(it->second - box->value()) > 1e-6;
     };
-    store(m_preutterSpin, updated.preUtteranceOverrideMs);
-    store(m_overlapSpin, updated.voiceOverlapOverrideMs);
-    if (std::abs(updated.stpMs - m_stpSpin->value()) > 0.06) updated.stpMs = m_stpSpin->value();
+    const auto store = [&](const auto* box, auto& value) {
+        if (edited(box)) value = box->value();
+    };
+    const auto storeTiming = [&](const QDoubleSpinBox* box, std::optional<double>& value) {
+        if (!edited(box)) return;
+        if (box->value() <= box->minimum()) value.reset();
+        else value = std::max(0.0, box->value());
+    };
+    const std::string lyric = m_lyricEdit->text().toStdString();
+    const std::string flags = m_noteFlagsEdit->text().toStdString();
+    const bool lyricEdited = lyric != active->lyric;
+    const bool flagsEdited = flags != active->flags;
 
-    m_pianoRoll->updateNote(updated);
+    const auto& selected = m_pianoRoll->selectedNoteIds();
+    std::vector<core::Note> notes = m_pianoRoll->notes();
+    bool changed = false;
+    for (auto& n : notes) {
+        if (n.id != activeId && selected.count(n.id) == 0) continue;
+        const core::Note before = n;
+        // Lyric, pitch and length are the melody: they belong to the active note alone.
+        if (n.id == activeId) {
+            if (lyricEdited) n.lyric = lyric;
+            store(m_noteNumSpin, n.noteNum);
+            store(m_lengthSpin, n.lengthTicks);
+        }
+        store(m_intensitySpin, n.intensity);
+        store(m_velocitySpin, n.velocity);
+        store(m_modulationSpin, n.modulation);
+        if (edited(m_portamentoSpin)) {
+            const double port = m_portamentoSpin->value();
+            if (n.pitchPoints.size() == 1) {
+                n.pbsTimeMs = -port * 0.5;
+                n.pitchPoints[0].widthMs = std::max(1.0, port);
+            }
+            n.portamentoMs = port;
+        }
+        store(m_vibratoSpin, n.vibratoLengthPct);
+        store(m_vibDepthSpin, n.vibratoDepthCents);
+        store(m_vibPeriodSpin, n.vibratoPeriodMs);
+        store(m_vibFadeInSpin, n.vbrFadeInPct);
+        store(m_vibFadeOutSpin, n.vbrFadeOutPct);
+        store(m_vibPhaseSpin, n.vbrPhasePct);
+        store(m_vibOffsetSpin, n.vbrPitchOffsetPct);
+        store(m_vibVolLinkSpin, n.vibratoVolLinkPct);
+        if (flagsEdited) n.flags = flags;
+        storeTiming(m_preutterSpin, n.preUtteranceOverrideMs);
+        storeTiming(m_overlapSpin, n.voiceOverlapOverrideMs);
+        store(m_stpSpin, n.stpMs);
+        changed = changed || !(n == before);
+    }
+    if (!changed) return;
+    m_pianoRoll->replaceNotes(std::move(notes)); // keeps the selection
+    onNotesChanged(); // one undo step for all of them
 }
 
 void MainWindow::onNoteAuditionRequested(const core::Note& note) {

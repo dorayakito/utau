@@ -40,6 +40,13 @@
       "homepage": "https://github.com/microsoft/onnxruntime",
       "library": "lib/libonnxruntime.so.1.32.0",
       "downloads": {
+        "macos-aarch64": {
+          "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-osx-arm64-1.32.0.tgz",
+          "sha256": "8ddca23f532b9d4fbb279ba9b08dab6c0ac94fdc9aec2eb44a1db7049216c043",
+          "size": 38721388,
+          "strip": 1,
+          "library": "lib/libonnxruntime.1.32.0.dylib"
+        },
         "aarch64": {
           "url": "https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-aarch64-1.32.0.tgz",
           "sha256": "81a46251dd90da4122f4b9ceb4433f836fbc79ee1eddffca7c09033af81a1939",

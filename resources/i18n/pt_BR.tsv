@@ -166,6 +166,8 @@ Load oto.ini	Carregar oto.ini
 oto.ini (oto.ini);;INI (*.ini);;All Files (*)	oto.ini (oto.ini);;INI (*.ini);;Todos os arquivos (*)
 Loaded %1 oto.ini entries	%1 entradas do oto.ini carregadas
 Select Voicebank Folder	Escolher pasta do voicebank
+No UTAU voicebank (oto.ini) in %1.	Nenhum voicebank UTAU (oto.ini) em %1.
+No UTAU voicebank (oto.ini) in %1. Showing the ones in %2.	Nenhum voicebank UTAU (oto.ini) em %1. Mostrando os de %2.
 (Select Singer)	(Escolher cantor)
 Voicebank '%1' loaded (%2 entries)	Voicebank '%1' carregado (%2 entradas)
 Saved oto.ini and applied changes to voicebank and Piano Roll.	oto.ini salvo e alterações aplicadas ao voicebank e ao piano roll.
@@ -201,6 +203,8 @@ Applies after restart.	Vale ao reiniciar.
 Language:	Idioma:
 Engine	Motor
 External	Externo
+wavtool-yawu (smooth transitions)	wavtool-yawu (transições suaves)
+wavtool-yawu (classic envelopes)	wavtool-yawu (envelopes clássicos)
 Browse...	Procurar...
 Select External Resampler	Escolher resampler externo
 DIO (fast)	DIO (rápido)
@@ -212,6 +216,8 @@ Notes	Notas
 No limit	Sem limite
 Longer stretches use Tainah.	Esticamentos maiores usam o Tainah.
 PSOLA stretch limit:	Limite de esticamento do PSOLA:
+From oto.ini	Conforme o oto.ini
+Lengthens overlaps of the oto.ini that are shorter than this.	Alonga os overlaps do oto.ini menores que este valor.
 Min crossfade:	Crossfade mínimo:
 Wine found: .exe tools work.	Wine encontrado: ferramentas .exe funcionam.
 Wine not found: Linux tools only.	Wine não encontrado: só ferramentas Linux.

@@ -36,7 +36,9 @@ AppSettings AppSettings::load() {
     s.externalWavtoolPath = qs.value("engine/externalWavtoolPath").toString();
     s.f0Method = qs.value("engine/f0Method", 2).toInt();
     s.maxPsolaStretch = qs.value("engine/maxPsolaStretch", 1.5).toDouble();
-    s.minCrossfadeMs = qs.value("engine/minCrossfadeMs", 30.0).toDouble();
+    // The old key was always written, with 30 as its default: only another value was a choice.
+    const double oldMinimum = qs.value("engine/minCrossfadeMs", 30.0).toDouble();
+    s.minCrossfadeMs = qs.value("engine/otoCrossfadeFloorMs", oldMinimum == 30.0 ? 0.0 : oldMinimum).toDouble();
     s.noteCacheMb = qs.value("cache/noteMb", 128).toInt();
     s.diskCacheMb = qs.value("cache/diskMb", 300).toInt();
     s.audioDevice = qs.value("audio/device").toString();
@@ -68,7 +70,7 @@ void AppSettings::save() const {
     qs.setValue("engine/externalWavtoolPath", externalWavtoolPath);
     qs.setValue("engine/f0Method", f0Method);
     qs.setValue("engine/maxPsolaStretch", maxPsolaStretch);
-    qs.setValue("engine/minCrossfadeMs", minCrossfadeMs);
+    qs.setValue("engine/otoCrossfadeFloorMs", minCrossfadeMs);
     qs.setValue("cache/noteMb", noteCacheMb);
     qs.setValue("cache/diskMb", diskCacheMb);
     qs.setValue("audio/device", audioDevice);
@@ -189,9 +191,10 @@ QWidget* SettingsDialog::buildRenderingTab(const AppSettings& current) {
     m_f0Combo->setCurrentIndex(current.f0Method == 1 ? 1 : 0);
 
     m_wtCombo = new QComboBox(engGroup);
-    m_wtCombo->addItem("wavtool-yawu", 0);
+    m_wtCombo->addItem(T("wavtool-yawu (smooth transitions)"), 0);
+    m_wtCombo->addItem(T("wavtool-yawu (classic envelopes)"), 2);
     m_wtCombo->addItem(T("External"), 1);
-    m_wtCombo->setCurrentIndex(std::clamp(current.wavtoolMode, 0, 1));
+    m_wtCombo->setCurrentIndex(std::max(0, m_wtCombo->findData(current.wavtoolMode)));
 
     auto* wtRow = new QHBoxLayout();
     m_wtPathEdit = new QLineEdit(current.externalWavtoolPath, engGroup);
@@ -230,12 +233,13 @@ QWidget* SettingsDialog::buildRenderingTab(const AppSettings& current) {
     m_maxStretchSpin->setToolTip(T("Longer stretches use Tainah."));
 
     m_minCrossfadeSpin = new QDoubleSpinBox(stretchGroup);
-    m_minCrossfadeSpin->setRange(5.0, 120.0);
+    m_minCrossfadeSpin->setRange(0.0, 120.0);
     m_minCrossfadeSpin->setSingleStep(5.0);
     m_minCrossfadeSpin->setDecimals(0);
     m_minCrossfadeSpin->setSuffix(" ms");
-    m_minCrossfadeSpin->setValue(std::clamp(current.minCrossfadeMs, 5.0, 120.0));
-
+    m_minCrossfadeSpin->setSpecialValueText(T("From oto.ini"));
+    m_minCrossfadeSpin->setValue(std::clamp(current.minCrossfadeMs, 0.0, 120.0));
+    m_minCrossfadeSpin->setToolTip(T("Lengthens overlaps of the oto.ini that are shorter than this."));
 
     stretchForm->addRow(T("PSOLA stretch limit:"), m_maxStretchSpin);
     stretchForm->addRow(T("Min crossfade:"), m_minCrossfadeSpin);

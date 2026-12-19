@@ -4,8 +4,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
-#include <sstream>
+#include <charconv>
 
 namespace utau::core {
 
@@ -45,7 +44,8 @@ int decodePair(char c0, char c1) {
 std::string encodeUtauPitchBend(const std::vector<int>& cents) {
     if (cents.empty()) return "AA";
 
-    std::ostringstream os;
+    std::string out;
+    out.reserve(cents.size() * 2);
     size_t i = 0;
     while (i < cents.size()) {
         const int val = std::clamp(cents[i], -2048, 2047);
@@ -53,49 +53,37 @@ std::string encodeUtauPitchBend(const std::vector<int>& cents) {
         while (i + run < cents.size() && std::clamp(cents[i + run], -2048, 2047) == val) {
             ++run;
         }
-        const std::string pair = encodePair(val);
-        os << pair;
+        out += encodePair(val);
         if (run >= 2) {
-            os << "#" << run << "#";
+            // Classic resamplers repeat the pair this many *additional* times.
+            out += '#';
+            out += std::to_string(run - 1);
+            out += '#';
         }
         i += run;
     }
-    return os.str();
+    return out;
 }
 
 std::vector<int> decodeUtauPitchBend(const std::string& encoded) {
     std::vector<int> out;
     size_t i = 0;
-    int lastVal = 0;
-    bool hasLast = false;
-
+    constexpr size_t maxPoints = 4 * 1024 * 1024;
     while (i < encoded.size()) {
         if (encoded[i] == '#') {
-            const size_t endHash = encoded.find('#', i + 1);
-            if (endHash != std::string::npos && hasLast) {
-                int count = 0;
-                for (size_t k = i + 1; k < endHash; ++k) {
-                    if (std::isdigit(static_cast<unsigned char>(encoded[k]))) {
-                        count = count * 10 + (encoded[k] - '0');
-                    }
-                }
-                for (int r = 1; r < count; ++r) {
-                    out.push_back(lastVal);
-                }
-                i = endHash + 1;
-                continue;
-            }
-            ++i;
-            continue;
-        }
-
-        if (i + 1 < encoded.size()) {
-            lastVal = decodePair(encoded[i], encoded[i + 1]);
-            hasLast = true;
-            out.push_back(lastVal);
-            i += 2;
+            const size_t end = encoded.find('#', i + 1);
+            if (out.empty() || end == std::string::npos) return {};
+            size_t extra = 0;
+            const auto result = std::from_chars(encoded.data() + i + 1, encoded.data() + end, extra);
+            if (result.ec != std::errc{} || result.ptr != encoded.data() + end || extra > maxPoints - out.size()) return {};
+            const int previous = out.back();
+            out.insert(out.end(), extra, previous);
+            i = end + 1;
         } else {
-            break;
+            if (i + 1 >= encoded.size() || out.size() >= maxPoints ||
+                b64Val(encoded[i]) < 0 || b64Val(encoded[i + 1]) < 0) return {};
+            out.push_back(decodePair(encoded[i], encoded[i + 1]));
+            i += 2;
         }
     }
     return out;

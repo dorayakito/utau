@@ -9,6 +9,11 @@
 
 namespace utau::core {
 
+inline constexpr size_t kMaxUstBytes = 64 * 1024 * 1024;
+inline constexpr size_t kMaxUstTracks = 256;
+inline constexpr int kMaxUstSections = 250000;
+inline constexpr int kMaxUstTick = 1 << 27; // leave headroom for signed editor coordinates
+
 struct UstPendingPitch {
     std::vector<double> pbw;
     std::vector<double> pby;
@@ -27,5 +32,9 @@ Project parseUst(const std::string& rawBytes);
 
 /// Loads and parses a .ust file from disk.
 Project loadUstFile(const std::string& filePath);
+
+/// Leaves the caller's project intact on read/format errors. Older files can
+/// have automation in a separate .curves.json file.
+bool loadUstFile(const std::string& filePath, Project& out, bool& embeddedCurves);
 
 } // namespace utau::core

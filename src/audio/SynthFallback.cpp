@@ -2,15 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio/DspUtils.hpp"
 #include "audio/SynthInternal.hpp"
-#include "core/JapanesePhonemizer.hpp"
-#include "core/PitchCurve.hpp"
-#include "core/Vibrato.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace utau::audio::detail {
 
@@ -64,8 +60,8 @@ std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes
                                       double durationSec, double tempo, bool mode2,
                                       const core::ParsedFlags& flags, int sampleRate) {
     const core::Note& note = sortedNotes[noteIndex];
-    const double noteTempo = note.tempoOverride.value_or(tempo);
-    const double noteStartSec = ticksToSeconds(note.startTick, noteTempo);
+    const double noteStartSec = ticksToSeconds(note.startTick, tempo);
+    core::PitchCursor pitchLine(sortedNotes, noteIndex, tempo, mode2);
     const size_t numSamples = static_cast<size_t>(std::max(1.0, durationSec * sampleRate));
     std::vector<float> out(numSamples, 0.0f);
 
@@ -84,8 +80,7 @@ std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes
     for (size_t i = 0; i < numSamples; ++i) {
         const double localSec = static_cast<double>(i) / sampleRate;
         const double absTimeSec = noteStartSec + localSec;
-        const double midiPitch = core::pitchLineAtTime(sortedNotes, noteIndex, absTimeSec, tempo, mode2);
-        const double freq = midiToFreq(midiPitch);
+        const double freq = midiToFreq(pitchLine.at(absTimeSec));
 
         phase += freq / sampleRate;
         if (phase >= 1.0) phase -= 1.0;
@@ -93,8 +88,8 @@ std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes
         const double glottal = (1.0 - 2.0 * phase) * 0.6 + std::sin(2.0 * kPi * phase) * 0.4;
         const double excited = glottal * (1.0 - breathMix) + nextNoise(rng) * breathMix;
         const double s = r1.process(excited) * 0.60 + r2.process(excited) * 0.30 + r3.process(excited) * 0.12;
-        const double env = core::evaluateEnvelopeAtTime(note.envelope, localSec, durationSec);
-        out[i] = static_cast<float>(std::clamp(s * gain * env, -0.95, 0.95));
+        // Like a sampled voice, the fallback gets its envelope once, at the wavtool stage.
+        out[i] = static_cast<float>(std::clamp(s * gain, -0.95, 0.95));
     }
     return out;
 }

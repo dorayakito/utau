@@ -39,7 +39,7 @@
 - **Themes and languages:** piano roll color themes compatible with UTAU Colours and legacy `setting.ini`, and an interface in English, Brazilian Portuguese and Japanese.
 - **Settings in tabs:**
   - **Appearance:** language and color theme.
-  - **Rendering:** resampler, F0 method, wavtool, PSOLA maximum stretch (longer notes fall back to Tainah), minimum automatic crossfade.
+  - **Rendering:** resampler, F0 method, wavtool, PSOLA maximum stretch (longer notes fall back to Tainah), optional minimum crossfade (by default crossfades follow the overlap of the `oto.ini`).
   - **Audio:** output device and playback pre-buffer.
   - **Editor:** default tempo and flags, audition on click, undo history depth, autosave interval.
   - **Paths:** singers folder.

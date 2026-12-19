@@ -1,10 +1,12 @@
 // Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/UstWriter.hpp"
+#include "core/AtomicFile.hpp"
+#include "core/UstParser.hpp"
 
 #include <algorithm>
-#include <fstream>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 
 namespace utau::core {
@@ -57,6 +59,7 @@ void writeUstNoteBody(std::ostream& os, const Note& note, bool includeEmptyOverr
 
     // Mode1 PitchBend
     if (!note.pitchBend.empty()) {
+        os << "PBType=5\n";
         os << "PBStart=" << note.pbStartMs << "\n";
         os << "PitchBend=";
         for (size_t i = 0; i < note.pitchBend.size(); ++i) {
@@ -88,7 +91,10 @@ void writeUstNoteBody(std::ostream& os, const Note& note, bool includeEmptyOverr
     }
 
     // Vibrato
-    if (note.vibratoLengthPct > 0.0) {
+    static const Note defaults{};
+    if (note.vibratoLengthPct > 0.0 || note.vibratoPeriodMs != defaults.vibratoPeriodMs ||
+        note.vibratoDepthCents != defaults.vibratoDepthCents || note.vbrFadeInPct != defaults.vbrFadeInPct ||
+        note.vbrFadeOutPct != defaults.vbrFadeOutPct || note.vbrPhasePct != 0 || note.vbrPitchOffsetPct != 0) {
         os << "VBR=" << note.vibratoLengthPct << "," << note.vibratoPeriodMs << ","
            << note.vibratoDepthCents << "," << note.vbrFadeInPct << ","
            << note.vbrFadeOutPct << "," << note.vbrPhasePct << ","
@@ -98,18 +104,40 @@ void writeUstNoteBody(std::ostream& os, const Note& note, bool includeEmptyOverr
 
 namespace {
 
-void writeTrackNotes(std::ostream& os, const std::vector<Note>& notes, int& secIdx) {
-    std::vector<Note> sorted = notes;
-    std::sort(sorted.begin(), sorted.end(), [](const Note& a, const Note& b) {
-        return a.startTick < b.startTick;
-    });
+void writeCurve(std::ostream& os, const char* key, const std::vector<ValuePoint>& points) {
+    if (points.empty()) return;
+    os << key << '=';
+    for (size_t i = 0; i < points.size(); ++i) {
+        if (i) os << ',';
+        os << points[i].offsetMs << ',' << points[i].value;
+    }
+    os << '\n';
+}
 
-    int cursorTick = 0;
+bool singleLine(const std::string& s) {
+    return s.find_first_of("\r\n\0", 0, 3) == std::string::npos;
+}
+
+bool writeTrackNotes(std::ostream& os, const std::vector<Note>& notes, int& sectionsLeft) {
+    if (notes.size() > static_cast<size_t>(sectionsLeft)) return false;
+    // Reorder references only. A note can own thousands of bend and automation points.
+    std::vector<const Note*> sorted;
+    sorted.reserve(notes.size());
+    for (const Note& n : notes) sorted.push_back(&n);
+    auto earlier = [](const Note* a, const Note* b) { return a->startTick < b->startTick; };
+    if (!std::is_sorted(sorted.begin(), sorted.end(), earlier)) {
+        std::stable_sort(sorted.begin(), sorted.end(), earlier);
+    }
+
+    int cursorTick = 0, previousStart = 0, secIdx = 0;
     auto writeSectionHeader = [&os, &secIdx]() {
         os << "[#" << std::setw(4) << std::setfill('0') << secIdx++ << "]\n";
     };
 
-    for (const auto& note : sorted) {
+    for (const Note* ptr : sorted) {
+        const Note& note = *ptr;
+        if (note.startTick < 0 || note.lengthTicks < 1 || note.lengthTicks > kMaxUstTick - note.startTick ||
+            !singleLine(note.lyric) || !singleLine(note.flags)) return false;
         if (note.startTick > cursorTick) {
             writeSectionHeader();
             os << "Length=" << (note.startTick - cursorTick) << "\n";
@@ -118,10 +146,19 @@ void writeTrackNotes(std::ostream& os, const std::vector<Note>& notes, int& secI
         }
         writeSectionHeader();
         writeUstNoteBody(os, note, false);
-
-        cursorTick = std::max(cursorTick, note.startTick + note.lengthTicks);
+        if (note.startTick < cursorTick) {
+            os << "Delta=" << note.startTick - previousStart << "\nDuration=" << note.lengthTicks << "\n";
+        }
+        if (note.portamentoMs != 80.0) os << "UtauRtPortamento=" << note.portamentoMs << "\n";
+        if (note.vibratoVolLinkPct != 0.0) os << "UtauRtVolLink=" << note.vibratoVolLinkPct << "\n";
+        writeCurve(os, "UtauRtIntensityCurve", note.intensityCurve);
+        writeCurve(os, "UtauRtModulationCurve", note.modulationCurve);
+        previousStart = note.startTick;
+        cursorTick = note.startTick + note.lengthTicks;
     }
     os << "[#TRACKEND]\n";
+    sectionsLeft -= secIdx;
+    return sectionsLeft >= 0;
 }
 
 void writeTrackMeta(std::ostream& os, const Track& track, size_t index) {
@@ -154,10 +191,14 @@ std::string serializeUst(const Project& project) {
     static const std::vector<Track> kFallback{Track{}};
     const std::vector<Track>& tracks = project.tracks.empty() ? kFallback : project.tracks;
     const bool writeMeta = tracks.size() > 1 || !hasDefaultTrackMeta(tracks.front());
+    if (tracks.size() > kMaxUstTracks || !singleLine(project.name) || !singleLine(project.voiceDir) ||
+        !singleLine(project.globalFlags)) return {};
 
     std::ostringstream os;
-    os << "[#SETTING]\n";
-    os << "Tempo=" << std::fixed << std::setprecision(2) << project.tempo << "\n";
+    os.imbue(std::locale::classic());
+    os << std::setprecision(15);
+    os << "[#SETTING]\nCharset=UTF-8\nUtauRtVersion=1\n";
+    os << "Tempo=" << project.tempo << "\n";
     os << "Tracks=" << tracks.size() << "\n";
     os << "ProjectName=" << project.name << "\n";
     if (!project.voiceDir.empty()) {
@@ -171,24 +212,21 @@ std::string serializeUst(const Project& project) {
         os << "UtauRtActiveTrack=" << project.activeTrackIndex << "\n";
     }
 
-    int secIdx = 0;
-    writeTrackNotes(os, tracks.front().notes, secIdx);
-    if (writeMeta) writeTrackMeta(os, tracks.front(), 0);
-
-    for (size_t i = 1; i < tracks.size(); ++i) {
-        writeTrackMeta(os, tracks[i], i);
-        secIdx = 0;
-        writeTrackNotes(os, tracks[i].notes, secIdx);
+    int sectionsLeft = kMaxUstSections;
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        const auto& track = tracks[i];
+        if (!singleLine(track.name) || !singleLine(track.globalFlags) || !singleLine(track.color)) return {};
+        if (i > 0) writeTrackMeta(os, track, i);
+        if (!writeTrackNotes(os, track.notes, sectionsLeft)) return {};
+        if (i == 0 && writeMeta) writeTrackMeta(os, track, i);
     }
-    return os.str();
+    if (!os || os.tellp() > static_cast<std::streamoff>(kMaxUstBytes)) return {};
+    return std::move(os).str();
 }
 
 bool saveUstFile(const std::string& filePath, const Project& project) {
-    std::ofstream file(filePath, std::ios::binary);
-    if (!file) return false;
     const std::string text = serializeUst(project);
-    file.write(text.data(), static_cast<std::streamsize>(text.size()));
-    return static_cast<bool>(file);
+    return !text.empty() && writeFileAtomically(filePath, text);
 }
 
 } // namespace utau::core

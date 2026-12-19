@@ -114,15 +114,14 @@ void ensureDefaultMode2Points(Note& note, const Note* prevNote) {
 
 namespace {
 
-bool isRest(const Note& n) { return n.lyric == "R" || n.lyric == "r"; }
+bool isRest(const Note& n) { return n.lyric.empty() || n.lyric == "R" || n.lyric == "r"; }
 
-/// True when `prev` ends close enough to the start of `cur` for both to be sung as one line.
+/// Use the same tolerance as the voicebank's adjacent-phoneme lookup. Rests in imported
+/// tracks can be represented by a gap instead of an explicit "R" note.
 bool areAdjacent(const Note& cur, const Note& prev, double tempo) {
-    if (isRest(prev)) return false;
-    const double noteTempo = cur.tempoOverride.value_or(tempo);
-    const double gapSec = ticksToSec(cur.startTick, noteTempo) -
-                          ticksToSec(prev.startTick + prev.lengthTicks, noteTempo);
-    return gapSec >= -0.05 && gapSec <= 0.12;
+    if (isRest(cur) || isRest(prev)) return false;
+    const int64_t gap = static_cast<int64_t>(cur.startTick) - prev.startTick - prev.lengthTicks;
+    return gap >= -20 && static_cast<double>(gap) <= 0.025 * kTicksPerBeat * std::max(20.0, tempo) / 60.0;
 }
 
 } // namespace
@@ -133,61 +132,45 @@ bool isAutoPortamentoNeighbor(const Note& cur, const Note& prev, double tempo) {
 
 namespace {
 
-/// The portamento a note gets when it has no explicit points: the pitch glides from the previous
-/// note over `portamentoMs`, centred on the note start (half before, half after).
-struct PortamentoDefault {
-    double startMs;
-    double startSemis;
-    PitchControlPoint point;
-};
-
-PortamentoDefault defaultPortamento(int prevNoteNum, int noteNum, double portamentoMs) {
-    return PortamentoDefault{
-        -portamentoMs * 0.5,
-        static_cast<double>(prevNoteNum - noteNum),
-        PitchControlPoint{portamentoMs, 0.0, PitchCurveType::S}};
-}
-
-/// Pitch offset (semitones) of an explicit Mode2 curve at `localMs`. The curve starts at
-/// (startMs, startSemis) and each point is a segment of `widthMs` ending at its offset. Before
-/// the start the pitch is the start offset, after the last point it holds the last offset.
-double explicitOffsetAt(double localMs, double startMs, double startSemis,
-                        const PitchControlPoint* pts, size_t count) {
-    double curT = startMs;
-    double curP = startSemis;
-    if (localMs <= curT) return curP;
-    for (size_t i = 0; i < count; ++i) {
-        const double nextT = curT + std::max(0.01, pts[i].widthMs);
-        const double nextP = pts[i].pitchOffsetSemis;
-        if (localMs <= nextT) {
-            const double frac = (localMs - curT) / (nextT - curT);
-            return curP + (nextP - curP) * interpSegment(frac, pts[i].curveType);
-        }
-        curT = nextT;
-        curP = nextP;
-    }
-    return curP;
-}
-
 constexpr double kBendStepMs = 5.0;
 
 double noteStartMs(const Note& n, double tempo) {
-    return ticksToSec(n.startTick, n.tempoOverride.value_or(tempo)) * 1000.0;
+    // Match the scheduler: a local override changes duration, not the preceding timeline.
+    return ticksToSec(n.startTick, tempo) * 1000.0;
 }
 
-/// Mode2 offset (semitones) at `localMs`: explicit points, or the automatic portamento.
-double mode2OffsetAt(const std::vector<Note>& notes, size_t idx, double localMs, double tempo) {
+/// Evaluate a Mode2 curve in chronological order. The first segment starts at PBS.
+double mode2OffsetAt(const std::vector<Note>& notes, size_t idx, double localMs, double tempo,
+                     size_t& i, double& startMs) {
     const Note& note = notes[idx];
-    if (!note.pitchPoints.empty()) {
-        return explicitOffsetAt(localMs, note.pbsTimeMs, note.pbsPitchSemis,
-                                note.pitchPoints.data(), note.pitchPoints.size());
+    const auto& points = note.pitchPoints;
+    if (points.empty()) {
+        if (idx == 0 || !isAutoPortamentoNeighbor(note, notes[idx - 1], tempo)) return 0.0;
+        // Same centred S-curve as ensureDefaultMode2Points.
+        const double start = notes[idx - 1].noteNum - note.noteNum;
+        const double u = (localMs + 0.5 * note.portamentoMs) / note.portamentoMs;
+        return start - start * interpSegment(u, PitchCurveType::S);
     }
-    if (idx > 0 && isAutoPortamentoNeighbor(note, notes[idx - 1], tempo)) {
-        // The same curve the editor would write as explicit points.
-        const PortamentoDefault d = defaultPortamento(notes[idx - 1].noteNum, note.noteNum, note.portamentoMs);
-        return explicitOffsetAt(localMs, d.startMs, d.startSemis, &d.point, 1);
+    double value = i == 0 ? note.pbsPitchSemis : points[i - 1].pitchOffsetSemis;
+    while (i < points.size()) {
+        const auto& pt = points[i];
+        const double endMs = startMs + std::max(0.01, pt.widthMs);
+        if (localMs <= startMs) break;
+        if (localMs <= endMs) {
+            const double u = (localMs - startMs) / (endMs - startMs);
+            return value + (pt.pitchOffsetSemis - value) * interpSegment(u, pt.curveType);
+        }
+        startMs = endMs;
+        value = pt.pitchOffsetSemis;
+        ++i;
     }
-    return 0.0;
+    return value;
+}
+
+double mode2OffsetAt(const std::vector<Note>& notes, size_t idx, double localMs, double tempo) {
+    size_t i = 0;
+    double startMs = notes[idx].pbsTimeMs;
+    return mode2OffsetAt(notes, idx, localMs, tempo, i, startMs);
 }
 
 /// Mode1 freehand bend (cents) at `localMs`: 5 ms per sample from pbStartMs, zero outside. The
@@ -195,7 +178,7 @@ double mode2OffsetAt(const std::vector<Note>& notes, size_t idx, double localMs,
 /// otherwise leave a spike to zero at the takeover.
 double bendAt(const Note& note, double localMs) {
     const double relMs = localMs - note.pbStartMs;
-    if (note.pitchBend.empty() || relMs < -kBendStepMs) return 0.0;
+    if (note.pitchBend.empty() || !(relMs >= -kBendStepMs && relMs < note.pitchBend.size() * kBendStepMs)) return 0.0;
     const double idxD = std::max(0.0, relMs / kBendStepMs);
     const size_t i0 = static_cast<size_t>(idxD);
     if (i0 >= note.pitchBend.size()) return 0.0;
@@ -206,14 +189,20 @@ double bendAt(const Note& note, double localMs) {
 
 /// Local time (ms, <= 0) at which the note takes the pitch over from the one before it.
 double takeoverMs(const std::vector<Note>& notes, size_t idx, double tempo) {
-    double minMs = 0.0, maxMs = 0.0;
-    pitchCurveExtentMs(notes, idx, tempo, true, minMs, maxMs);
-    return minMs;
+    // Only the first point matters here, even on a dense hand-drawn curve.
+    const Note& n = notes[idx];
+    double first = n.pitchBend.empty() ? 0.0 : std::min(0.0, n.pbStartMs);
+    if (!n.pitchPoints.empty()) return std::min(first, n.pbsTimeMs);
+    if (idx > 0 && isAutoPortamentoNeighbor(n, notes[idx - 1], tempo))
+        first = std::min(first, -0.5 * n.portamentoMs);
+    return first;
 }
 
 /// How long the note takes to absorb what the previous note's pitch was doing at the takeover.
 double joinLengthMs(const Note& note) {
-    return std::clamp(note.pitchPoints.empty() ? note.portamentoMs : note.pitchPoints[0].widthMs, 20.0, 200.0);
+    // A short explicit segment must still hit its first control point exactly.
+    if (!note.pitchPoints.empty()) return std::clamp(note.pitchPoints.front().widthMs, 0.01, 200.0);
+    return std::clamp(note.portamentoMs, 20.0, 200.0);
 }
 
 struct Join {
@@ -221,37 +210,43 @@ struct Join {
     double vibratoCents = 0.0; ///< From the previous note's vibrato
 };
 
+double joinGain(const Note& note, double elapsedMs) {
+    const double length = joinLengthMs(note);
+    if (elapsedMs >= length) return 0.0;
+    return 1.0 - interpSegment(elapsedMs / length, PitchCurveType::S);
+}
+
 /// Keeps the line unbroken at the takeover. The Mode2 curve only links the two note numbers, so
 /// whatever else the previous note was doing there (bend, control points, vibrato) is carried
 /// into this note and fades out along its first glide.
 Join joinAt(const std::vector<Note>& notes, size_t idx, double localMs, double tempo) {
     Join out;
-    if (!arePitchNeighbors(notes, idx, tempo)) return out;
-    const Note& note = notes[idx];
-    const Note& prev = notes[idx - 1];
-    const double t0 = takeoverMs(notes, idx, tempo);
-    const double u = (localMs - t0) / joinLengthMs(note);
-    if (u >= 1.0) return out;
-    const double fade = 1.0 - interpSegment(u, PitchCurveType::S);
+    // Very short notes can chain thousands of overlapping portamentos. Accumulate their
+    // contributions with the product of the intervening fades in constant stack space.
+    double weight = 1.0;
+    for (; arePitchNeighbors(notes, idx, tempo); --idx) {
+        const Note& note = notes[idx];
+        const Note& prev = notes[idx - 1];
+        const double t0 = takeoverMs(notes, idx, tempo);
+        weight *= joinGain(note, localMs - t0);
+        if (weight == 0.0) break;
+        // A PBS explicitly moved off the previous note is a deliberate jump.
+        const double startPitch = note.noteNum + mode2OffsetAt(notes, idx, t0, tempo);
+        if (std::abs(startPitch - prev.noteNum) >= 0.01) break;
 
-    const double absMs = noteStartMs(note, tempo) + t0;
-    const double prevMs = absMs - noteStartMs(prev, tempo);
-    double bend = bendAt(prev, prevMs) - bendAt(note, t0);
-    // A start point the user moved off the previous note is a deliberate jump: leave it alone.
-    const double startPitch = note.noteNum + mode2OffsetAt(notes, idx, t0, tempo);
-    if (std::abs(startPitch - prev.noteNum) < 0.01) {
-        bend += mode2OffsetAt(notes, idx - 1, prevMs, tempo) * 100.0;
+        const double absMs = noteStartMs(note, tempo) + t0;
+        localMs = absMs - noteStartMs(prev, tempo);
+        out.bendCents += weight * (bendAt(prev, localMs) - bendAt(note, t0) +
+                                   mode2OffsetAt(notes, idx - 1, localMs, tempo) * 100.0);
+        out.vibratoCents += weight * vibratoCentsAtTime(prev, absMs / 1000.0, tempo);
     }
-    const Join before = joinAt(notes, idx - 1, prevMs, tempo);
-    out.bendCents = (bend + before.bendCents) * fade;
-    out.vibratoCents = (vibratoCentsAtTime(prev, absMs / 1000.0, tempo) + before.vibratoCents) * fade;
     return out;
 }
 
 } // namespace
 
 bool arePitchNeighbors(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo) {
-    return noteIndex > 0 && noteIndex < sortedNotes.size() && !isRest(sortedNotes[noteIndex]) &&
+    return noteIndex > 0 && noteIndex < sortedNotes.size() &&
            areAdjacent(sortedNotes[noteIndex], sortedNotes[noteIndex - 1], tempo);
 }
 
@@ -260,12 +255,7 @@ bool isContinuationLyric(const std::string& lyric) {
 }
 
 bool isTiedToPrevious(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo) {
-    if (noteIndex == 0 || noteIndex >= sortedNotes.size()) return false;
-    const Note& cur = sortedNotes[noteIndex];
-    const Note& prev = sortedNotes[noteIndex - 1];
-    if (!isContinuationLyric(cur.lyric) || prev.lyric.empty() || isRest(prev)) return false;
-    const int gapTicks = cur.startTick - (prev.startTick + prev.lengthTicks);
-    return gapTicks >= -20 && (gapTicks <= 0 || ticksToSec(gapTicks, tempo) <= 0.025);
+    return arePitchNeighbors(sortedNotes, noteIndex, tempo) && isContinuationLyric(sortedNotes[noteIndex].lyric);
 }
 
 void snapMode2Starts(std::vector<Note>& sortedNotes, double tempo, size_t first, size_t count) {
@@ -294,29 +284,53 @@ double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteInde
 
 double pitchLineAtTime(const std::vector<Note>& sortedNotes, size_t noteIndex,
                        double timeSec, double tempo, bool mode2) {
-    if (noteIndex >= sortedNotes.size()) return 60.0;
-    size_t owner = noteIndex;
-    if (mode2) {
+    return PitchCursor(sortedNotes, noteIndex, tempo, mode2).at(timeSec);
+}
+
+double PitchCursor::at(double timeSec) {
+    if (m_source >= m_notes.size() || !std::isfinite(timeSec)) return 60.0;
+    if (timeSec < m_lastSec || timeSec >= m_nextSec) {
         const auto takesOverAt = [&](size_t i) {
-            return (noteStartMs(sortedNotes[i], tempo) + takeoverMs(sortedNotes, i, tempo)) / 1000.0;
+            const double offset = m_mode2 ? takeoverMs(m_notes, i, m_tempo) : 0.0;
+            return (noteStartMs(m_notes[i], m_tempo) + offset) / 1000.0;
         };
-        // A note extended by "+" sounds through several others, so this can go more than one ahead.
-        while (true) {
-            // The next note may be past a short rest, which has no pitch of its own.
-            size_t next = owner + 1;
-            while (next < sortedNotes.size() && isRest(sortedNotes[next])) ++next;
-            if (next >= sortedNotes.size() || timeSec < takesOverAt(next)) break;
-            owner = next;
+        if (timeSec < m_lastSec) {
+            m_owner = m_source;
+            // A preutterance can start several notes before the source.
+            while (m_mode2 && arePitchNeighbors(m_notes, m_owner, m_tempo) &&
+                   timeSec < takesOverAt(m_owner)) --m_owner;
         }
-        if (owner == noteIndex) {
-            while (arePitchNeighbors(sortedNotes, owner, tempo) && timeSec < takesOverAt(owner)) --owner;
+        // Step forward through the phrase only once, including long chains of "+" notes.
+        m_nextSec = std::numeric_limits<double>::infinity();
+        while (m_mode2 ? arePitchNeighbors(m_notes, m_owner + 1, m_tempo)
+                       : isTiedToPrevious(m_notes, m_owner + 1, m_tempo)) {
+            m_nextSec = takesOverAt(m_owner + 1);
+            if (timeSec < m_nextSec) break;
+            ++m_owner;
+            m_nextSec = std::numeric_limits<double>::infinity();
         }
-    } else {
-        while (isTiedToPrevious(sortedNotes, owner + 1, tempo) &&
-               timeSec >= noteStartMs(sortedNotes[owner + 1], tempo) / 1000.0) ++owner;
+        const Note& note = m_notes[m_owner];
+        m_startMs = noteStartMs(note, m_tempo);
+        m_point = 0;
+        m_segmentMs = note.pbsTimeMs;
+        m_carryCents = 0.0;
+        if (m_mode2) {
+            m_takeoverMs = takeoverMs(m_notes, m_owner, m_tempo);
+            if (timeSec * 1000.0 - m_startMs < m_takeoverMs + joinLengthMs(note)) {
+                const Join join = joinAt(m_notes, m_owner, m_takeoverMs, m_tempo);
+                m_carryCents = join.bendCents + join.vibratoCents;
+            }
+        }
     }
-    return evaluatePitchAtTime(sortedNotes, owner, timeSec, tempo, mode2) +
-           vibratoCentsAtTime(sortedNotes[owner], timeSec, tempo) / 100.0;
+    m_lastSec = timeSec;
+    const Note& note = m_notes[m_owner];
+    const double localMs = timeSec * 1000.0 - m_startMs;
+    double pitch = note.noteNum + bendAt(note, localMs) / 100.0;
+    if (m_mode2) {
+        pitch += mode2OffsetAt(m_notes, m_owner, localMs, m_tempo, m_point, m_segmentMs) +
+                 m_carryCents * joinGain(note, localMs - m_takeoverMs) / 100.0;
+    }
+    return pitch + vibratoCentsAtTime(note, timeSec, m_tempo) / 100.0;
 }
 
 double effectiveBendCents(const std::vector<Note>& sortedNotes, size_t noteIndex,
