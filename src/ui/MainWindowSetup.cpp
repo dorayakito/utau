@@ -34,6 +34,7 @@
 
 #include <cmath>
 #include <functional>
+#include <span>
 
 namespace utau::ui {
 
@@ -247,6 +248,14 @@ void MainWindow::buildHelpMenu() {
             "<p><b>Credits &amp; Third-Party Libraries:</b><br>"
             "• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): "
             "<a href=\"https://github.com/studiopomar/Tainah-rt\">github.com/studiopomar/Tainah-rt</a><br>"
+            "• <b>world4utau</b> by Ameya (GPL-3.0, built in natively): "
+            "<a href=\"https://github.com/studiopomar/w4u-rt\">github.com/studiopomar/w4u-rt</a><br>"
+            "• <b>macres</b> by titinko, from tn_fnds (GPL-3.0, built in natively): "
+            "<a href=\"https://github.com/studiopomar/macres-rt\">github.com/studiopomar/macres-rt</a><br>"
+            "• <b>libpyin</b> and <b>libgvps</b> by Kanru Hua (BSD, F0 estimation in macres): "
+            "<a href=\"https://github.com/Sleepwalking\">github.com/Sleepwalking</a><br>"
+            "• <b>r8brain-free-src</b> by Aleksey Vaneev (MIT, sample rate conversion): "
+            "<a href=\"https://github.com/avaneev/r8brain-free-src\">github.com/avaneev/r8brain-free-src</a><br>"
             "• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): "
             "<a href=\"https://github.com/m13253/wavtool-yawu\">github.com/m13253/wavtool-yawu</a><br>"
             "• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): "
@@ -592,6 +601,82 @@ QWidget* MainWindow::buildSidePanel() {
     return sidePanel;
 }
 
+namespace {
+
+struct FlagLane { const char* title; char key; const char* shortLabel; int minV; int maxV; };
+
+constexpr int kLaneLabelRole = Qt::UserRole + 1;
+constexpr int kLaneMinRole = Qt::UserRole + 2;
+constexpr int kLaneMaxRole = Qt::UserRole + 3;
+
+// Also listed for TD-PSOLA and external resamplers, as they always were.
+constexpr FlagLane kTainahLanes[] = {
+    {"Gender (g: -100..100)",         'g', "Gen (g)",  -100, 100},
+    {"Breathiness (B: 0..100)",       'B', "Bre (B)",     0, 100},
+    {"Tension (T: -100..100)",        'T', "Tns (T)",  -100, 100},
+    {"Airiness (A: 0..100)",          'A', "Air (A)",     0, 100},
+    {"Warmth (W: -100..100)",         'W', "Wrm (W)",  -100, 100},
+    {"Formant Shift (F: -100..100)",  'F', "Frm (F)",  -100, 100},
+    {"Consonant Adj (C: -100..100)",  'C', "Con (C)",  -100, 100},
+    {"Attack Edge (E: -100..100)",    'E', "Edg (E)",  -100, 100},
+    {"Nasality (N: 0..100)",          'N', "Nas (N)",     0, 100},
+    {"Singers Formant (S: -100..100)",'S', "Sig (S)",  -100, 100},
+    {"Rhotic / R (R: 0..100)",        'R', "Rho (R)",     0, 100},
+    {"Vowel Open F1 (V: -100..100)",  'V', "Vop (V)",  -100, 100},
+    {"Vowel Front F2 (D: -100..100)", 'D', "Vfr (D)",  -100, 100},
+    {"De-Esser (s: 0..100)",          's', "Ses (s)",     0, 100},
+    {"Growl (G: 0..100)",             'G', "Gwl (G)",     0, 100},
+    {"Saturation (U: -100..100)",     'U', "Sat (U)",  -100, 100},
+    {"Humanize (J: 0..100)",          'J', "Jit (J)",     0, 100},
+    {"Adaptive Larynx (K: -100..100)",'K', "Kee (K)",  -100, 100},
+    {"Pitch Offset (t: -100..100)",   't', "Pit (t)",  -100, 100},
+    {"High Cut (Q: 0..99)",           'Q', "Hfc (Q)",     0,  99},
+    {"Vib Mod Blend (M: 0..100)",     'M', "Mod (M)",     0, 100},
+};
+
+constexpr FlagLane kW4uLanes[] = {
+    {"Gender (g: -100..100)",         'g', "Gen (g)",  -100, 100},
+    {"Pitch Offset (t: -100..100)",   't', "Pit (t)",  -100, 100},
+    {"Peak Compressor (P: 0..100)",   'P', "Pek (P)",     0, 100},
+};
+
+constexpr FlagLane kMacresLanes[] = {
+    {"Gender (g: -100..100)",         'g', "Gen (g)",  -100, 100},
+    {"Breathiness (B: 0..100)",       'B', "Bre (B)",     0, 100},
+    {"Voice Strength (O: -100..100)", 'O', "Str (O)",  -100, 100},
+    {"Consonant Boost (b: 0..100)",   'b', "Cns (b)",     0, 100},
+    {"Pitch Volume (A: 0..100)",      'A', "Vol (A)",     0, 100},
+    {"Pitch Offset (t: -100..100)",   't', "Pit (t)",  -100, 100},
+};
+
+} // namespace
+
+void MainWindow::rebuildFlagLanes() {
+    if (!m_paramCombo) return;
+    const std::span<const FlagLane> lanes = m_settings.resamplerMode == 3 ? std::span<const FlagLane>(kW4uLanes)
+        : m_settings.resamplerMode == 4                                   ? std::span<const FlagLane>(kMacresLanes)
+                                                                          : std::span<const FlagLane>(kTainahLanes);
+    const QVariant previous = m_paramCombo->currentData();
+    int index = 0;
+    {
+        const QSignalBlocker blocker(m_paramCombo);
+        for (int i = m_paramCombo->count() - 1; i >= 0; --i) {
+            if (m_paramCombo->itemData(i).toString().startsWith("FLAG:")) m_paramCombo->removeItem(i);
+        }
+        for (const FlagLane& lane : lanes) {
+            m_paramCombo->addItem(T(lane.title), QString("FLAG:%1").arg(QLatin1Char(lane.key)));
+            const int i = m_paramCombo->count() - 1;
+            m_paramCombo->setItemData(i, QString::fromLatin1(lane.shortLabel), kLaneLabelRole);
+            m_paramCombo->setItemData(i, lane.minV, kLaneMinRole);
+            m_paramCombo->setItemData(i, lane.maxV, kLaneMaxRole);
+        }
+        // findData() ignores case by default, and B and b are different flags.
+        index = m_paramCombo->findData(previous, Qt::UserRole, Qt::MatchExactly | Qt::MatchCaseSensitive);
+        m_paramCombo->setCurrentIndex(-1);
+    }
+    m_paramCombo->setCurrentIndex(std::max(0, index));
+}
+
 QWidget* MainWindow::buildLaneBar(QWidget* parent) {
     auto* bar = new QWidget(parent);
     auto* barH = new QHBoxLayout(bar);
@@ -605,33 +690,7 @@ QWidget* MainWindow::buildLaneBar(QWidget* parent) {
     m_paramCombo->addItem(T("PitchBend"), "BUILTIN:4");
     m_paramCombo->addItem(T("Crossfade"), "BUILTIN:6");
 
-    struct FlagLaneEntry { const char* title; char key; const char* shortLabel; int minV; int maxV; };
-    static constexpr FlagLaneEntry kTainahLanes[] = {
-        {"Gender (g: -100..100)",         'g', "Gen (g)",  -100, 100},
-        {"Breathiness (B: 0..100)",       'B', "Bre (B)",     0, 100},
-        {"Tension (T: -100..100)",        'T', "Tns (T)",  -100, 100},
-        {"Airiness (A: 0..100)",          'A', "Air (A)",     0, 100},
-        {"Warmth (W: -100..100)",         'W', "Wrm (W)",  -100, 100},
-        {"Formant Shift (F: -100..100)",  'F', "Frm (F)",  -100, 100},
-        {"Consonant Adj (C: -100..100)",  'C', "Con (C)",  -100, 100},
-        {"Attack Edge (E: -100..100)",    'E', "Edg (E)",  -100, 100},
-        {"Nasality (N: 0..100)",          'N', "Nas (N)",     0, 100},
-        {"Singers Formant (S: -100..100)",'S', "Sig (S)",  -100, 100},
-        {"Rhotic / R (R: 0..100)",        'R', "Rho (R)",     0, 100},
-        {"Vowel Open F1 (V: -100..100)",  'V', "Vop (V)",  -100, 100},
-        {"Vowel Front F2 (D: -100..100)", 'D', "Vfr (D)",  -100, 100},
-        {"De-Esser (s: 0..100)",          's', "Ses (s)",     0, 100},
-        {"Growl (G: 0..100)",             'G', "Gwl (G)",     0, 100},
-        {"Saturation (U: -100..100)",     'U', "Sat (U)",  -100, 100},
-        {"Humanize (J: 0..100)",          'J', "Jit (J)",     0, 100},
-        {"Adaptive Larynx (K: -100..100)",'K', "Kee (K)",  -100, 100},
-        {"Pitch Offset (t: -100..100)",   't', "Pit (t)",  -100, 100},
-        {"High Cut (Q: 0..99)",           'Q', "Hfc (Q)",     0,  99},
-        {"Vib Mod Blend (M: 0..100)",     'M', "Mod (M)",     0, 100},
-    };
-    for (size_t i = 0; i < std::size(kTainahLanes); ++i) {
-        m_paramCombo->addItem(T(kTainahLanes[i].title), QString("FLAG:%1").arg(static_cast<int>(i)));
-    }
+    rebuildFlagLanes();
 
     connect(m_paramCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int idx) {
         const QString tag = m_paramCombo->itemData(idx).toString();
@@ -639,11 +698,10 @@ QWidget* MainWindow::buildLaneBar(QWidget* parent) {
             const int mode = tag.mid(8).toInt();
             m_pianoRoll->setParamMode(static_cast<PianoRollWidget::ParamMode>(mode));
         } else if (tag.startsWith("FLAG:")) {
-            const int fi = tag.mid(5).toInt();
-            if (fi >= 0 && fi < static_cast<int>(std::size(kTainahLanes))) {
-                const auto& fl = kTainahLanes[fi];
-                m_pianoRoll->setFlagLane(fl.key, fl.shortLabel, fl.minV, fl.maxV);
-            }
+            m_pianoRoll->setFlagLane(tag.at(5).toLatin1(),
+                                     m_paramCombo->itemData(idx, kLaneLabelRole).toString(),
+                                     m_paramCombo->itemData(idx, kLaneMinRole).toInt(),
+                                     m_paramCombo->itemData(idx, kLaneMaxRole).toInt());
         }
     });
     barH->addWidget(m_paramCombo, 1);

@@ -26,7 +26,7 @@
   - Discovers `plugin.txt` plugins and exchanges `#SETTING`, `#PREV`, `#0000`.., `#NEXT`, `#DELETE`, and `#INSERT` sections (supporting Linux scripts/binaries and Windows `.exe` plugins via Wine). Every run asks for confirmation first.
 - **Real-Time Linux Audio & Pluggable Engines:**
   - Stereo playback via `miniaudio` (PulseAudio / PipeWire / ALSA) and 16-bit mono/stereo WAV export.
-  - The **Tainah** resampler (WORLD-based) is built into UTAU-RT and runs in-process, with no external binary or library. A built-in **TD-PSOLA** resampler is also available. **wavtool-yawu** is the default wavtool. External classic UTAU resamplers and wavtools are also supported.
+  - The **Tainah** resampler (WORLD-based) is built into UTAU-RT and runs in-process, with no external binary or library. The classic **world4utau (w4u)** and **macres** resamplers are built in the same way: they run in memory, in parallel, and write no analysis files next to the voicebank. A built-in **TD-PSOLA** resampler is also available. **wavtool-yawu** is the default wavtool. External classic UTAU resamplers and wavtools are also supported.
   - Rendered notes are cached in memory (LRU with a size budget) and voice analysis is cached on disk under `~/.cache/utau-rt`, with a size cap.
 - **Settings in tabs:**
   - **Engine:** resampler, F0 method, wavtool, PSOLA maximum stretch (longer notes fall back to Tainah), minimum automatic crossfade, memory and disk cache limits.
@@ -45,7 +45,8 @@
 
 - `src/core/`: Models, `.ust` parser/writer, `.ustx` importer (`UstxParser`, via yaml-cpp), `oto.ini` parser, `prefix.map`, `.frq` codec, Shift-JIS/UTF-8 encoding, Japanese phonemizer, Mode2 pitch/envelope evaluation, vibrato (`Vibrato.hpp`, shared by the renderer and the piano roll), private temporary files (`TempFiles`), and UTAU plugin protocol.
 - `src/tainah/`: the Tainah engine, compiled in-tree as the `tainah_engine` static library (C ABI in `tainah.h`), built on the WORLD vocoder in `third_party/world`.
-- `src/audio/`: `SynthEngine` (multitrack stereo mixing and note cache; note scheduling and pitch curves in `SynthSchedule.cpp`, fallback vowel synthesis in `SynthFallback.cpp`), `VoicebankCache`, `Resampler` (`Tainah-rt` / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
+- `src/classic/`: world4utau and macres, ported from WORLD 0.0.4 as the `classic_engines` static library (GPL-3.0). The analysis they share is in `world004.cpp`.
+- `src/audio/`: `SynthEngine` (multitrack stereo mixing and note cache; note scheduling and pitch curves in `SynthSchedule.cpp`, fallback vowel synthesis in `SynthFallback.cpp`), `VoicebankCache`, `Resampler` (`Tainah-rt` / world4utau / macres / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
 - `src/ui/`: `MainWindow` (split into `MainWindow.cpp` core/editing, `MainWindowSetup.cpp` menus/toolbar/layout, `MainWindowLayers.cpp` layers panel, `MainWindowProject.cpp` file I/O and undo history, `MainWindowVoicebank.cpp` voicebank and oto, `MainWindowPlugins.cpp` UTAU plugins), `PianoRollWidget` (split into `PianoRollPaint.cpp` drawing, `PianoRollInput.cpp` mouse/keyboard, `PianoRollEnvelope.cpp` crossfades and envelopes), `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
 - `tests/`: Qt Test suites (`ctest`), covering parsers, rendering, timing and the security checks above.
 
@@ -57,8 +58,14 @@ The first layer is written as a classic UTAU track, so classic UTAU can still op
 
 - **Tainah** by Studio Pomar (LGPL-3.0-or-later), built in natively: https://github.com/studiopomar/Tainah-rt
 - **WORLD** by M. Morise (modified BSD): https://github.com/mmorise/World
+- **world4utau** by Ameya (GPL-3.0, see `src/classic/LICENSE`), built in natively: https://github.com/studiopomar/w4u-rt
+- **macres** by titinko, from tn_fnds (GPL-3.0), built in natively: https://github.com/studiopomar/macres-rt
+- **libpyin** and **libgvps** by Kanru Hua (3-clause BSD), F0 estimation in macres: https://github.com/Sleepwalking
+- **r8brain-free-src** by Aleksey Vaneev (MIT), sample rate conversion: https://github.com/avaneev/r8brain-free-src
 - **wavtool-yawu** by StarBrilliant / m13253 (`Copyright (C) 2015 StarBrilliant`, LGPL-3.0, see `third_party/wavtool-yawu/COPYING`): https://github.com/m13253/wavtool-yawu
 - **miniaudio** by David Reid / mackron (MIT-0 / Unlicense): https://github.com/mackron/miniaudio
 - **yaml-cpp** by Jesse Beder (MIT), fetched at build time for `.ustx` import: https://github.com/jbeder/yaml-cpp
 - **Qt 6** by The Qt Company (LGPL-3.0 / GPL-3.0): https://www.qt.io/
 - **UTAU** by Ameya/Ayame (classic `.ust` / `oto.ini` / plugin format inspiration): https://utau2008.xrea.jp/
+
+Because world4utau and macres are GPL-3.0, a build of UTAU-RT that includes them can only be distributed under the GPL-3.0, with its source code.

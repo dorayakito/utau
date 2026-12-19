@@ -8,6 +8,9 @@
 #include <string>
 #include <vector>
 
+namespace utau::classic::w4u { struct Analysis; }
+namespace utau::classic::macres { struct Analysis; }
+
 namespace utau::audio {
 
 struct ResampleRequest {
@@ -59,6 +62,37 @@ public:
     std::string name() const override { return "UTAU-RT Built-in (TD-PSOLA)"; }
     std::vector<float> resample(const ResampleRequest& req) const override;
     bool supportsParallel() const override { return true; }
+};
+
+/// Recordings already analyzed by a classic engine, shared by the notes that use them.
+template <typename Analysis>
+class AnalysisCache;
+
+/// world4utau (Ameya), ported in-tree from WORLD 0.0.4 (src/classic). Flags: g, t, P.
+class W4uResampler final : public IResampler {
+public:
+    W4uResampler();
+    ~W4uResampler() override;
+    std::string name() const override { return "world4utau (Native)"; }
+    std::vector<float> resample(const ResampleRequest& req) const override;
+    bool supportsParallel() const override { return true; }
+
+private:
+    std::unique_ptr<AnalysisCache<classic::w4u::Analysis>> m_cache;
+};
+
+/// macres (titinko, from tn_fnds), ported in-tree (src/classic).
+/// Flags: g, t, B, b, A, O, W, e, f (use the .frq table), m1 (DIO instead of pYIN).
+class MacresResampler final : public IResampler {
+public:
+    MacresResampler();
+    ~MacresResampler() override;
+    std::string name() const override { return "macres (Native)"; }
+    std::vector<float> resample(const ResampleRequest& req) const override;
+    bool supportsParallel() const override { return true; }
+
+private:
+    std::unique_ptr<AnalysisCache<classic::macres::Analysis>> m_cache;
 };
 
 /// Invokes any classic 13-argument UTAU external resampler (native ELF or .exe via Wine).

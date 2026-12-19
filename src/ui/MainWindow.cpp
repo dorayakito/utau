@@ -160,9 +160,14 @@ void MainWindow::applySettings() {
         m_synth.setResampler(std::make_shared<audio::ExternalResampler>(m_settings.externalResamplerPath.toStdString()));
     } else if (m_settings.resamplerMode == 1) {
         m_synth.setResampler(std::make_shared<audio::BuiltinResampler>());
+    } else if (m_settings.resamplerMode == 3) {
+        m_synth.setResampler(std::make_shared<audio::W4uResampler>());
+    } else if (m_settings.resamplerMode == 4) {
+        m_synth.setResampler(std::make_shared<audio::MacresResampler>());
     } else {
         m_synth.setResampler(std::make_shared<audio::TainahResampler>());
     }
+    rebuildFlagLanes();
 
     if (m_settings.wavtoolMode == 1 && !m_settings.externalWavtoolPath.isEmpty()) {
         m_synth.setWavtool(std::make_shared<audio::ExternalWavtool>(m_settings.externalWavtoolPath.toStdString()));

@@ -1,6 +1,8 @@
 #include "audio/DspUtils.hpp"
 #include "core/TempFiles.hpp"
+#include "audio/RateConverter.hpp"
 #include "audio/Resampler.hpp"
+#include "audio/ResamplerInternal.hpp"
 #include "audio/Wavtool.hpp"
 #include "core/PitchCurve.hpp"
 #include "core/UtauPitchCodec.hpp"
@@ -19,44 +21,6 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-struct EffectiveOtoParams {
-    double effStpMs = 0.0;
-    double effOffsetMs = 0.0;
-    double effConsonantMs = 0.0;
-    double effCutoffMs = 0.0;
-};
-
-/// Intensity as a gain over the output timeline: the note's scalar, or its automation curve
-/// (linear between points, held at the ends). Gain 1.0 = intensity 100.
-class IntensityGain {
-public:
-    explicit IntensityGain(const ResampleRequest& req) : m_req(req) {}
-
-    /// Gain for output sample `index` at `sampleRate`.
-    double at(size_t index, int sampleRate) {
-        const auto& pts = m_req.intensityCurve;
-        if (pts.empty()) return std::clamp(m_req.intensity / 100.0, 0.0, 2.0);
-        const double noteMs = static_cast<double>(index) * 1000.0 / std::max(1, sampleRate) + m_req.curveOffsetMs;
-        while (m_next < pts.size() && pts[m_next].offsetMs <= noteMs) ++m_next;
-        double value;
-        if (m_next == 0) {
-            value = pts.front().value;
-        } else if (m_next >= pts.size()) {
-            value = pts.back().value;
-        } else {
-            const auto& a = pts[m_next - 1];
-            const auto& b = pts[m_next];
-            const double f = (noteMs - a.offsetMs) / std::max(1e-6, b.offsetMs - a.offsetMs);
-            value = a.value + (b.value - a.value) * std::clamp(f, 0.0, 1.0);
-        }
-        return std::clamp(value / 100.0, 0.0, 2.0);
-    }
-
-private:
-    const ResampleRequest& m_req;
-    size_t m_next = 0;
-};
-
 /// Modulation automation in the renderer's timeline (ms from the request start), 0..100.
 std::vector<lt_curve_point> modulationCurveForRender(const ResampleRequest& req) {
     std::vector<lt_curve_point> out;
@@ -66,41 +30,6 @@ std::vector<lt_curve_point> modulationCurveForRender(const ResampleRequest& req)
         out.push_back(lt_curve_point{t, std::clamp(pt.value, 0.0, 100.0)});
     }
     return out;
-}
-
-EffectiveOtoParams computeEffectiveOto(
-    const core::OtoEntry& oto, double rawStpMs, size_t sampleCount, int sampleRate) {
-    const double wavDurMs = static_cast<double>(sampleCount) * 1000.0 / std::max(1, sampleRate);
-    const double rawStp = std::max(0.0, rawStpMs);
-
-    const double origStartMs = std::clamp(oto.offsetMs, 0.0, wavDurMs);
-    double origEndMs = wavDurMs;
-    if (oto.cutoffMs < 0.0) {
-        origEndMs = origStartMs - oto.cutoffMs;
-    } else if (oto.cutoffMs > 0.0) {
-        origEndMs = wavDurMs - oto.cutoffMs;
-    }
-    origEndMs = std::clamp(origEndMs, origStartMs, wavDurMs);
-
-    const double minLenMs = std::max(5.0, 64.0 * 1000.0 / std::max(1, sampleRate));
-    const double maxStpMs = std::max(0.0, (origEndMs - origStartMs) - minLenMs);
-    const double effStpMs = std::clamp(rawStp, 0.0, maxStpMs);
-
-    EffectiveOtoParams eff;
-    eff.effStpMs = effStpMs;
-    eff.effOffsetMs = origStartMs + effStpMs;
-    eff.effConsonantMs = std::max(0.0, oto.consonantMs - effStpMs);
-    eff.effCutoffMs = (oto.cutoffMs < 0.0) ? -(origEndMs - eff.effOffsetMs) : oto.cutoffMs;
-    return eff;
-}
-
-double samplePitchCurveCents(const std::vector<int>& curve, double timeMs) {
-    if (curve.empty() || timeMs < 0.0) return 0.0;
-    const double idxD = timeMs / 5.0;
-    const size_t i0 = std::min(curve.size() - 1, static_cast<size_t>(idxD));
-    const size_t i1 = std::min(curve.size() - 1, i0 + 1);
-    const double frac = std::clamp(idxD - static_cast<double>(i0), 0.0, 1.0);
-    return curve[i0] * (1.0 - frac) + curve[i1] * frac;
 }
 
 } // namespace
@@ -207,26 +136,12 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
         return BuiltinResampler().resample(unlimited);
     }
 
+    const int pcmRate = pcm.sample_rate == 0 ? req.outSampleRate : static_cast<int>(pcm.sample_rate);
+    std::vector<float> out = convertRate(
+        std::span(pcm.samples, static_cast<size_t>(pcm.length)), pcmRate, req.outSampleRate);
     IntensityGain intensity(req);
-    std::vector<float> out;
-    if (static_cast<int>(pcm.sample_rate) == req.outSampleRate || pcm.sample_rate == 0) {
-        out.resize(static_cast<size_t>(pcm.length));
-        for (size_t i = 0; i < out.size(); ++i) {
-            out[i] = static_cast<float>(std::clamp(pcm.samples[i] * intensity.at(i, req.outSampleRate), -0.98, 0.98));
-        }
-    } else {
-        const double ratio = static_cast<double>(pcm.sample_rate) / req.outSampleRate;
-        const size_t targetLen = std::max<size_t>(
-            1, static_cast<size_t>(std::llround(static_cast<double>(pcm.length) / ratio)));
-        out.resize(targetLen);
-        for (size_t i = 0; i < targetLen; ++i) {
-            const double src = i * ratio;
-            const size_t i0 = std::min(static_cast<size_t>(pcm.length - 1), static_cast<size_t>(src));
-            const size_t i1 = std::min(static_cast<size_t>(pcm.length - 1), i0 + 1);
-            const double f = src - i0;
-            const double s = pcm.samples[i0] * (1.0 - f) + pcm.samples[i1] * f;
-            out[i] = static_cast<float>(std::clamp(s * intensity.at(i, req.outSampleRate), -0.98, 0.98));
-        }
+    for (size_t i = 0; i < out.size(); ++i) {
+        out[i] = static_cast<float>(std::clamp(out[i] * intensity.at(i, req.outSampleRate), -0.98, 0.98));
     }
 
     lt_pcm_free(&pcm);
@@ -375,15 +290,7 @@ std::vector<float> BuiltinResampler::resample(const ResampleRequest& req) const 
 
     // --- Convert to the output rate if needed.
     const size_t outCount = static_cast<size_t>(std::max<long long>(1, std::llround(durSec * req.outSampleRate)));
-    std::vector<float> out(outCount, 0.0f);
-    const double ratio = double(sr) / req.outSampleRate;
-    for (size_t i = 0; i < outCount; ++i) {
-        const double si = i * ratio;
-        const size_t i0 = std::min(y.size() - 1, static_cast<size_t>(si));
-        const size_t i1 = std::min(y.size() - 1, i0 + 1);
-        const double fr = std::clamp(si - double(i0), 0.0, 1.0);
-        out[i] = static_cast<float>(y[i0] * (1.0 - fr) + y[i1] * fr);
-    }
+    std::vector<float> out = convertRate(std::span<const double>(y), sr, req.outSampleRate, outCount);
 
     IntensityGain intensity(req);
     const double breathMix = std::clamp(flags.breathiness / 100.0, 0.0, 1.0) * 0.15;
@@ -452,7 +359,10 @@ std::vector<float> ExternalResampler::resample(const ResampleRequest& req) const
     core::WavData outWav;
     if (runExternalTool(m_executablePath, args) && fs::exists(tempOut) &&
         core::loadWavFile(tempOut.string(), outWav)) {
-        result = std::move(outWav.samples);
+        // Classic tools write at the voicebank's rate.
+        result = outWav.sampleRate == req.outSampleRate || outWav.sampleRate <= 0 || outWav.samples.empty()
+            ? std::move(outWav.samples)
+            : convertRate(std::span<const float>(outWav.samples), outWav.sampleRate, req.outSampleRate);
     }
     std::error_code ec;
     fs::remove(tempOut, ec);

@@ -1,3 +1,4 @@
+#include "audio/RateConverter.hpp"
 #include "audio/Resampler.hpp"
 #include "audio/SynthEngine.hpp"
 #include "audio/VoicebankCache.hpp"
@@ -30,6 +31,8 @@
 #include <filesystem>
 #include <fstream>
 #include <numeric>
+#include <span>
+#include <thread>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -345,6 +348,170 @@ private slots:
             psolaPeak = std::max(psolaPeak, std::abs(s));
         }
         QVERIFY(psolaPeak > 0.01f);
+    }
+
+    void testClassicEnginesFollowPitchAndLength() {
+        // A steady 220 Hz voice-like source at several rates; every engine must land on the note asked.
+        const auto voice = [](int rate) {
+            auto wav = std::make_shared<utau::core::WavData>();
+            wav->sampleRate = rate;
+            wav->samples.resize(static_cast<size_t>(rate * 1.2));
+            for (size_t i = 0; i < wav->samples.size(); ++i) {
+                const double t = static_cast<double>(i) / rate;
+                double v = 0.0;
+                for (int h = 1; h <= 20; ++h) v += std::sin(2.0 * M_PI * 220.0 * h * t) / h;
+                wav->samples[i] = static_cast<float>(0.25 * v);
+            }
+            return wav;
+        };
+        const auto pitchOf = [](const std::vector<float>& y, size_t from, int rate) {
+            const size_t n = 4096;
+            double best = -1.0;
+            int bestLag = 0;
+            for (int lag = rate / 800; lag < rate / 100; ++lag) {
+                double ab = 0.0, aa = 0.0, bb = 0.0;
+                for (size_t i = from; i < from + n; ++i) {
+                    ab += y[i] * y[i + lag];
+                    aa += y[i] * y[i];
+                    bb += y[i + lag] * y[i + lag];
+                }
+                const double r = ab / std::sqrt(aa * bb + 1e-30);
+                if (r > best + 0.01) { best = r; bestLag = lag; }
+            }
+            return static_cast<double>(rate) / bestLag;
+        };
+
+        const utau::audio::W4uResampler w4u;
+        const utau::audio::MacresResampler macres;
+        for (const utau::audio::IResampler* engine : std::initializer_list<const utau::audio::IResampler*>{&w4u, &macres}) {
+            for (int rate : {22050, 44100, 48000, 96000}) {
+                utau::audio::ResampleRequest req;
+                req.wav = voice(rate);
+                req.oto.offsetMs = 100.0;
+                req.oto.consonantMs = 80.0;
+                req.oto.cutoffMs = -700.0;
+                req.targetNoteNum = 60;
+                req.durationMs = 900.0;
+                req.pitchCurveCents.assign(181, 0);
+                for (size_t i = 90; i < req.pitchCurveCents.size(); ++i) req.pitchCurveCents[i] = 1200;
+                const auto y = engine->resample(req);
+                const QByteArray what = QByteArray::fromStdString(engine->name() + " @ " + std::to_string(rate));
+                QVERIFY2(y.size() == 39690, what);
+                QVERIFY2(std::all_of(y.begin(), y.end(), [](float v) { return std::isfinite(v); }), what);
+                QVERIFY2(std::abs(pitchOf(y, 8000, 44100) - 261.6) < 4.0, what);
+                QVERIFY2(std::abs(pitchOf(y, 28000, 44100) - 523.3) < 8.0, what);
+                // Sung to the end: no hole where the last pulses would be.
+                double tail = 0.0, middle = 0.0;
+                for (size_t i = 0; i < 400; ++i) {
+                    tail += std::abs(y[y.size() - 1 - i]);
+                    middle += std::abs(y[28000 + i]);
+                }
+                QVERIFY2(tail > middle * 0.4, what);
+            }
+        }
+    }
+
+    void testClassicEnginesFlagsAndOddInput() {
+        auto wav = std::make_shared<utau::core::WavData>();
+        std::string error;
+        QVERIFY(utau::core::loadWavFile("/home/saturno/utau-rt/cantores/demo_vb/a.wav", *wav, &error));
+        utau::audio::ResampleRequest base;
+        base.wav = wav;
+        base.oto.consonantMs = 50.0;
+        base.durationMs = 400.0;
+        const utau::audio::W4uResampler w4u;
+        const utau::audio::MacresResampler macres;
+
+        const auto differs = [&](const utau::audio::IResampler& engine, const std::string& flags) {
+            auto req = base;
+            const auto plain = engine.resample(req);
+            req.flags = flags;
+            return engine.resample(req) != plain;
+        };
+        for (const char* flags : {"g20", "g-20", "t5", "P20"}) QVERIFY2(differs(w4u, flags), flags);
+        for (const char* flags : {"g20", "g-20", "t5", "B90", "O50", "W300", "W-1"}) QVERIFY2(differs(macres, flags), flags);
+        base.durationMs = 2000.0; // longer than the vowel: looped by default, stretched with e
+        QVERIFY(differs(macres, "e"));
+        base.durationMs = 400.0;
+        QVERIFY(!differs(macres, "MB90")); // a Moresampler flag, not B
+
+        // Silence, clicks of audio, impossible oto values and very short notes must not break anything.
+        for (const utau::audio::IResampler* engine : std::initializer_list<const utau::audio::IResampler*>{&w4u, &macres}) {
+            for (size_t length : {size_t(0), size_t(64), size_t(500), size_t(3000), size_t(44100)}) {
+                for (float level : {0.0f, 0.3f}) {
+                    auto req = base;
+                    auto odd = std::make_shared<utau::core::WavData>();
+                    odd->samples.assign(length, level);
+                    req.wav = odd;
+                    for (double cutoff : {-1.0, 0.0, 99999.0}) {
+                        req.oto.cutoffMs = cutoff;
+                        req.oto.offsetMs = cutoff == 0.0 ? 5000.0 : 0.0;
+                        for (double duration : {1.0, 12.0, 700.0}) {
+                            req.durationMs = duration;
+                            const auto y = engine->resample(req);
+                            QVERIFY(std::all_of(y.begin(), y.end(), [](float v) { return std::isfinite(v); }));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    void testClassicEnginesAreThreadSafe() {
+        const std::string dir = "/home/saturno/utau-rt/cantores/demo_vb/";
+        std::vector<utau::audio::ResampleRequest> requests;
+        for (const char* file : {"a.wav", "e.wav"}) {
+            auto wav = std::make_shared<utau::core::WavData>();
+            std::string error;
+            QVERIFY(utau::core::loadWavFile(dir + file, *wav, &error));
+            for (int note : {57, 62, 67}) {
+                utau::audio::ResampleRequest req;
+                req.wav = wav;
+                req.targetNoteNum = note;
+                req.durationMs = 350.0;
+                req.flags = "B80";
+                requests.push_back(req);
+            }
+        }
+        const auto check = [&](auto makeEngine) {
+            const auto alone = makeEngine();
+            std::vector<std::vector<float>> expected;
+            for (const auto& req : requests) expected.push_back(alone->resample(req));
+            const auto shared = makeEngine(); // nothing analyzed yet
+            std::vector<std::vector<float>> got(requests.size());
+            std::vector<std::thread> threads;
+            for (size_t i = 0; i < requests.size(); ++i) {
+                threads.emplace_back([&, i] { got[i] = shared->resample(requests[i]); });
+            }
+            for (auto& t : threads) t.join();
+            return got == expected;
+        };
+        QVERIFY(check([] { return std::make_unique<utau::audio::W4uResampler>(); }));
+        QVERIFY(check([] { return std::make_unique<utau::audio::MacresResampler>(); }));
+    }
+
+    void testRateConversionKeepsHighsWithoutAliasing() {
+        const auto tone = [](double hz, int rate) {
+            std::vector<float> x(static_cast<size_t>(rate));
+            for (size_t i = 0; i < x.size(); ++i) x[i] = static_cast<float>(0.5 * std::sin(2.0 * M_PI * hz * i / rate));
+            return x;
+        };
+        const auto rms = [](const std::vector<float>& x) {
+            double sum = 0.0;
+            for (size_t i = x.size() / 4; i < x.size() * 3 / 4; ++i) sum += x[i] * x[i];
+            return std::sqrt(sum / (x.size() / 2.0));
+        };
+        const auto high = utau::audio::convertRate(std::span<const float>(tone(15000.0, 48000)), 48000, 44100);
+        QCOMPARE(high.size(), size_t(44100));
+        QVERIFY(std::abs(rms(high) - 0.35355) < 0.004);
+        // Time-aligned with an ideal conversion, not just the right level.
+        const auto ideal = tone(15000.0, 44100);
+        double worst = 0.0;
+        for (size_t i = 10000; i < 30000; ++i) worst = std::max(worst, double(std::abs(high[i] - ideal[i])));
+        QVERIFY(worst < 0.005);
+        // 30 kHz does not exist at 44.1 kHz: it has to vanish instead of folding down to 14.1 kHz.
+        const auto gone = utau::audio::convertRate(std::span<const float>(tone(30000.0, 96000)), 96000, 44100);
+        QVERIFY(rms(gone) < 0.0005);
     }
 
     void testStretchLimitDelegatesToTainah() {

@@ -152,9 +152,11 @@ QWidget* SettingsDialog::buildRenderingTab(const AppSettings& current) {
 
     m_resampCombo = new QComboBox(engGroup);
     m_resampCombo->addItem(T("Tainah (WORLD)"), 0);
+    m_resampCombo->addItem(T("world4utau (w4u)"), 3);
+    m_resampCombo->addItem(T("macres"), 4);
     m_resampCombo->addItem(T("TD-PSOLA"), 1);
     m_resampCombo->addItem(T("External"), 2);
-    m_resampCombo->setCurrentIndex(std::clamp(current.resamplerMode, 0, 2));
+    m_resampCombo->setCurrentIndex(std::max(0, m_resampCombo->findData(current.resamplerMode)));
 
     auto* resRow = new QHBoxLayout();
     m_resampPathEdit = new QLineEdit(current.externalResamplerPath, engGroup);

@@ -98,6 +98,8 @@ private:
     void buildToolBarRow2(QWidget* headerWidget, QHBoxLayout* row2);
     void setupCentralUi();
     QWidget* buildLaneBar(QWidget* parent);
+    /// Lists in the lane selector the flags the current resampler understands.
+    void rebuildFlagLanes();
     QWidget* buildSidePanel();
     QGroupBox* createLayersPanel(QWidget* parent);
     void onLayerContextMenu(const QPoint& pos);

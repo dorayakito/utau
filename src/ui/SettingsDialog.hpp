@@ -16,7 +16,7 @@ class ColorThemeEditor;
 
 struct AppSettings {
     // Engine
-    int resamplerMode = 0; // 0 = Tainah, 1 = Builtin TD-PSOLA, 2 = External
+    int resamplerMode = 0; // 0 = Tainah, 1 = Builtin TD-PSOLA, 2 = External, 3 = world4utau, 4 = macres
     QString externalResamplerPath;
     int wavtoolMode = 0;   // 0 = Builtin, 1 = External
     QString externalWavtoolPath;

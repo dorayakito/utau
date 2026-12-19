@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(utau-rt VERSION 0.1.0 LANGUAGES CXX)
+project(utau-rt VERSION 0.1.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -75,6 +75,33 @@ target_link_libraries(tainah_engine PRIVATE world_core Threads::Threads)
 set_target_properties(tainah_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(tainah_engine PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
+# ---------------------------------------------------------------------------
+# Classic engines (native): world4utau and macres, both from WORLD 0.0.4 (GPL-3.0)
+# ---------------------------------------------------------------------------
+add_library(pyin STATIC
+    third_party/libpyin/pyin.c
+    third_party/libpyin/yin.c
+    third_party/libpyin/math-funcs.c
+    third_party/libgvps/gvps_obsrv.c
+    third_party/libgvps/gvps_sampled.c
+)
+target_include_directories(pyin PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
+target_compile_definitions(pyin PRIVATE FP_TYPE=float)
+set_target_properties(pyin PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON INTERPROCEDURAL_OPTIMIZATION OFF)
+target_compile_options(pyin PRIVATE -w $<$<NOT:$<CONFIG:Debug>>:-O3>)
+
+add_library(classic_engines STATIC
+    src/classic/macres.cpp
+    src/classic/macres.hpp
+    src/classic/w4u.cpp
+    src/classic/w4u.hpp
+    src/classic/world004.cpp
+    src/classic/world004.hpp
+)
+target_include_directories(classic_engines PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(classic_engines PRIVATE world_core pyin)
+target_compile_options(classic_engines PRIVATE -Wall -Wextra $<$<NOT:$<CONFIG:Debug>>:-O3>)
+
 add_library(utau_core STATIC
     src/core/Archive.cpp
     src/core/Archive.hpp
@@ -131,9 +158,13 @@ target_compile_options(utau_core PRIVATE
 add_library(utau_audio STATIC
     src/audio/AudioPlayer.cpp
     src/audio/AudioPlayer.hpp
+    src/audio/ClassicResamplers.cpp
     src/audio/DspUtils.hpp
+    src/audio/RateConverter.cpp
+    src/audio/RateConverter.hpp
     src/audio/Resampler.cpp
     src/audio/Resampler.hpp
+    src/audio/ResamplerInternal.hpp
     src/audio/SynthEngine.cpp
     src/audio/SynthFallback.cpp
     src/audio/SynthInternal.hpp
@@ -151,9 +182,13 @@ target_include_directories(utau_audio PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
+# r8brain: header-only. SYSTEM keeps its warnings out of the build.
+target_include_directories(utau_audio SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/r8brain)
+
 target_link_libraries(utau_audio PUBLIC
     utau_core
     tainah_engine
+    classic_engines
     dl
     pthread
     m
@@ -256,6 +291,14 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/LICENSE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/NOTICE.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/tainah)
+install(FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/classic/LICENSE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/classic/NOTICE.md
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/classic)
+foreach(lib libpyin libgvps r8brain)
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/${lib}/LICENSE
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/${lib})
+endforeach()
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/LICENSE.txt
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/world)
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/wavtool-yawu/COPYING
