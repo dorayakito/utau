@@ -1,5 +1,6 @@
 // PianoRollWidget: crossfades and envelope editing.
 #include "ui/PianoRollWidget.hpp"
+#include "ui/Translator.hpp"
 #include "core/PitchCurve.hpp"
 
 #include <QPainter>
@@ -209,7 +210,7 @@ void PianoRollWidget::drawCrossfadeLane(QPainter& p, const QRect& area) {
         p.setBrush(line);
         p.drawPolygon(diamond);
 
-        const QString ms = QString("%1 ms").arg(std::lround(ticksToMs(xf.endTick - xf.startTick)));
+        const QString ms = T("%1 ms").arg(std::lround(ticksToMs(xf.endTick - xf.startTick)));
         p.setPen(QColor(90, 45, 10));
         p.drawText(QPointF(x2 + 8, top + 4), ms);
     }

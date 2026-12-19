@@ -35,13 +35,14 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets OpenGL OpenGLWidgets Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets Test)
 include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------
 # Tainah engine (native): Tainah + WORLD, built in-tree
 # ---------------------------------------------------------------------------
 find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
 
 file(GLOB UTAU_WORLD_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/world/src/*.cpp)
 add_library(world_core STATIC ${UTAU_WORLD_SOURCES})
@@ -75,6 +76,14 @@ set_target_properties(tainah_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_options(tainah_engine PRIVATE $<$<NOT:$<CONFIG:Debug>>:-O3>)
 
 add_library(utau_core STATIC
+    src/core/Archive.cpp
+    src/core/Archive.hpp
+    src/core/AutoPitch.cpp
+    src/core/AutoPitch.hpp
+    src/core/HarmonyGenerator.cpp
+    src/core/HarmonyGenerator.hpp
+    src/core/OnnxModel.cpp
+    src/core/OnnxModel.hpp
     src/core/Encoding.cpp
     src/core/Encoding.hpp
     src/core/FrqFile.cpp
@@ -90,6 +99,8 @@ add_library(utau_core STATIC
     src/core/PrefixMap.hpp
     src/core/StringUtils.hpp
     src/core/UstParser.cpp
+    src/core/ColorTheme.cpp
+    src/core/ColorTheme.hpp
     src/core/TempFiles.cpp
     src/core/TempFiles.hpp
     src/core/UstxParser.cpp
@@ -108,7 +119,9 @@ add_library(utau_core STATIC
 target_include_directories(utau_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(utau_core PUBLIC yaml-cpp::yaml-cpp)
+# ONNX Runtime: headers only. The library is downloaded by the AutoPitch feature and dlopen'ed.
+target_include_directories(utau_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/onnxruntime/include)
+target_link_libraries(utau_core PUBLIC yaml-cpp::yaml-cpp ZLIB::ZLIB ${CMAKE_DL_LIBS})
 
 target_compile_options(utau_core PRIVATE
     -Wall -Wextra -Wpedantic
@@ -153,9 +166,24 @@ target_compile_options(utau_audio PRIVATE
 
 add_executable(utau-rt
     src/main.cpp
+    resources/i18n.qrc
+    resources/features.qrc
+    src/ui/FeatureManager.cpp
+    src/ui/FeatureManager.hpp
+    src/ui/FeaturesDialog.cpp
+    src/ui/FeaturesDialog.hpp
+    src/ui/AutoPitchDialog.cpp
+    src/ui/AutoPitchDialog.hpp
+    src/ui/HarmonyDialog.cpp
+    src/ui/HarmonyDialog.hpp
+    src/ui/MainWindowFeatures.cpp
     src/ui/MainWindow.cpp
     src/ui/MainWindow.hpp
     src/ui/MainWindowLayers.cpp
+    src/ui/Translator.cpp
+    src/ui/Translator.hpp
+    src/ui/ColorThemeEditor.cpp
+    src/ui/ColorThemeEditor.hpp
     src/ui/MainWindowPlugins.cpp
     src/ui/MainWindowVoicebank.cpp
     src/ui/MainWindowProject.cpp
@@ -180,6 +208,7 @@ target_link_libraries(utau-rt PRIVATE
     utau_audio
     Qt6::Core
     Qt6::Gui
+    Qt6::Network
     Qt6::OpenGL
     Qt6::OpenGLWidgets
     Qt6::Widgets

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/PitchCurve.hpp"
+#include "core/ColorTheme.hpp"
 #include "core/Models.hpp"
 
 #include <QOpenGLWidget>
@@ -46,10 +48,14 @@ public:
     bool envelopeLink() const { return m_envelopeLink; }
 
     void setNotes(std::vector<core::Note> notes);
+    /// Replaces the notes with an edited copy of the same notes, keeping the selection and view.
+    void replaceNotes(std::vector<core::Note> notes);
     const std::vector<core::Note>& notes() const { return m_notes; }
 
     void setGhostTracks(std::vector<GhostTrack> ghostTracks);
     void setActiveTrackAppearance(const QColor& color, double opacity);
+    /// Piano roll colors (UTAU / UTAU Colours theme). Layers with their own color keep it.
+    void setColorTheme(const core::ColorTheme& theme);
 
     void setDefaultNoteLengthTicks(int ticks);
     int defaultNoteLengthTicks() const { return m_defaultLengthTicks; }
@@ -69,9 +75,14 @@ public:
     void setVoicebankName(const QString& name);
 
     void setPlayheadTick(int tick);
+    /// While playing, the note under the playhead is drawn in the system accent color.
+    void setPlaybackActive(bool active);
     /// Page-scrolls so the playhead stays on screen during playback. Only follows while the
     /// playhead was visible (so manual scrolling away is respected); `force` always reveals it.
     void followPlayhead(bool force = false);
+    /// Continuous: the view scrolls under a playhead held at a third of the width.
+    /// Off: page flips when the playhead nears the right edge.
+    void setFollowContinuous(bool continuous) { m_followContinuous = continuous; }
     int playheadTick() const { return m_playheadTick; }
 
     void setHorizontalZoom(double pixelsPerBeat);
@@ -125,6 +136,7 @@ private:
     int yToNote(int y) const;
     double yToPitch(int y) const;
     int pitchToY(double pitch) const;
+    double pitchToYF(double pitch) const; ///< Unrounded, for smooth curves
     int snapTick(int tick) const;
     QRect noteRect(const core::Note& note) const;
     int hitTestNote(const QPoint& pos, bool& onRightEdge) const;
@@ -167,15 +179,17 @@ private:
     void drawAutomationLane(QPainter& p, const QRect& area);
     void drawNoteLabels(QPainter& p, const QRect& area);
     void drawPitchCurves(QPainter& p, const QRect& area);
-    /// Note that receives a pitch-bend sample at `tick`: the note spanning it, else the next note
+    /// Note that receives a lane value at `tick`: the note spanning it, else the next note
     /// (its pre-start bend), else the previous one (its tail). Rests are never owners.
     core::Note* pitchBendOwnerAt(int tick);
-    /// Writes one Mode1 pitch-bend sample `localMs` after `n`'s start (may be negative), growing
-    /// the curve (and moving its start earlier) as needed.
-    void writePitchBendSample(core::Note& n, double localMs, double cents);
+    /// Writes a stroke segment between two ticks into the Mode1 bend of the notes it covers.
+    void strokePitch(double tick0, double v0, double tick1, double v1, core::PitchStroke::Value kind);
     void drawParamLane(QPainter& p, const QRect& area);
     void drawPlayhead(QPainter& p, const QRect& gridArea, const QRect& rulerArea);
     void drawCrossfadeLane(QPainter& p, const QRect& area);
+    QColor noteBaseColor(const core::Note& note, bool selected) const;
+    QColor noteTextColor(const core::Note& note, bool selected) const;
+    bool isSounding(const core::Note& note) const; ///< Under the playhead during playback
     double crossfadeHandleY() const; ///< Y of the drag handles in the Crossfade lane
 
     // Crossfade / envelope editing helpers
@@ -199,6 +213,15 @@ private:
     bool m_solidNotes = false;
     int m_dragCrossfadeIdx = -1;
     QColor m_activeTrackColor = QColor(0, 165, 225);
+    /// Resolved theme colors used by the painter.
+    struct Palette {
+        QColor whiteKey, blackKey, rowWhite, rowBlack, rowDivider, barLine, beatLine, rulerBack, text;
+        QColor note, noteTop, noteSel, noteText, noteTextTop, noteTextSel, rest, restTop, restSel;
+        QColor pitch, pitchSel, tempoInitial, tempoChange;
+        QColor canvas, panel, laneBack, laneLine, laneText;
+        bool dark = false;
+    };
+    Palette m_palette;
     double m_activeTrackOpacity = 1.0;
     std::vector<core::Note> m_clipboard;
     std::set<int> m_selectedIds;
@@ -215,10 +238,12 @@ private:
     double m_tempo = 120.0;
     bool m_mode2 = true;
     int m_playheadTick = 0;
+    bool m_playbackActive = false;
     QString m_voicebankName = "Default";
 
     double m_pixelsPerBeat = 120.0;
     int m_rowHeight = 18;
+    bool m_followContinuous = true;
     static constexpr int kMinRowHeight = 8;
     static constexpr int kMaxRowHeight = 48;
     double m_rowZoomAccum = 0.0; ///< Sub-step Alt+wheel deltas (trackpads send many small ones)
@@ -243,7 +268,8 @@ private:
     int m_lastAuditionedPitch = -1;
     int m_lastParamTick = -1;      ///< Last tick of the current lane stroke
     double m_lastParamVal = 0.0;   ///< Value at that tick (0..200, or cents in the PitchBend lane)
-    int m_lastPitchTick = -1;      ///< Last tick written by the free pitch draw (-1 = none)
+    core::PitchStroke m_pitchStroke; ///< Pitch stroke in progress (free draw or PitchBend lane)
+    double m_lastPitchTick = -1.0; ///< Last tick written by the free pitch draw (-1 = none)
     double m_lastPitchMidi = 0.0;  ///< Last absolute pitch (MIDI, fractional) written by the free pitch draw
     bool m_dragModified = false;
 };

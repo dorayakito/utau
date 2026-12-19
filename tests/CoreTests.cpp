@@ -12,10 +12,16 @@
 #include "core/UstWriter.hpp"
 #include "core/UtauPitchCodec.hpp"
 #include "core/UtauPlugin.hpp"
+#include "core/ColorTheme.hpp"
 #include "core/Vibrato.hpp"
 #include "core/TempFiles.hpp"
 #include "core/UstxParser.hpp"
 #include "core/WavFile.hpp"
+#include "core/Archive.hpp"
+#include "core/AutoPitch.hpp"
+#include "core/HarmonyGenerator.hpp"
+
+#include <zlib.h>
 
 #include <QFileInfo>
 #include <QTemporaryDir>
@@ -166,6 +172,34 @@ bool privateDirHasPrefix(const std::string& prefix) {
         if (e.path().filename().string().rfind(prefix, 0) == 0) return true;
     }
     return false;
+}
+
+} // namespace
+
+namespace {
+
+/// Minimal stored (uncompressed) zip writer for archive tests.
+std::string makeZip(const std::vector<std::pair<std::string, std::string>>& files) {
+    std::string out, central;
+    auto put16 = [](std::string& b, uint16_t v) { b += char(v & 0xFF); b += char(v >> 8); };
+    auto put32 = [](std::string& b, uint32_t v) { for (int i = 0; i < 4; ++i) b += char((v >> (8 * i)) & 0xFF); };
+    for (const auto& [name, data] : files) {
+        const uint32_t crc = crc32(0L, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size()));
+        const uint32_t offset = static_cast<uint32_t>(out.size());
+        put32(out, 0x04034b50); put16(out, 20); put16(out, 0); put16(out, 0); put16(out, 0); put16(out, 0);
+        put32(out, crc); put32(out, uint32_t(data.size())); put32(out, uint32_t(data.size()));
+        put16(out, uint16_t(name.size())); put16(out, 0); out += name; out += data;
+        put32(central, 0x02014b50); put16(central, 0x031E); put16(central, 20); put16(central, 0); put16(central, 0);
+        put16(central, 0); put16(central, 0); put32(central, crc); put32(central, uint32_t(data.size()));
+        put32(central, uint32_t(data.size())); put16(central, uint16_t(name.size())); put16(central, 0);
+        put16(central, 0); put16(central, 0); put16(central, 0); put32(central, 0100644u << 16); put32(central, offset);
+        central += name;
+    }
+    const uint32_t cdOffset = static_cast<uint32_t>(out.size());
+    out += central;
+    put32(out, 0x06054b50); put16(out, 0); put16(out, 0); put16(out, uint16_t(files.size()));
+    put16(out, uint16_t(files.size())); put32(out, uint32_t(central.size())); put32(out, cdOffset); put16(out, 0);
+    return out;
 }
 
 } // namespace
@@ -612,6 +646,46 @@ private slots:
         QCOMPARE(notes[0].lyric, std::string("ka"));
         std::error_code ec;
         std::filesystem::remove(exchange, ec);
+    }
+
+    void testColorThemeReadsUtauFormats() {
+        using namespace utau::core;
+        // VB literals are blue-green-red: &HFFC000 is UTAU's light blue note color.
+        QCOMPARE(*parseVbColor("&HFFC000"), 0x00C0FFu);
+        QCOMPARE(formatVbColor(0x00C0FF), std::string("&HFFC000"));
+        QCOMPARE(*parseVbColor("&hff"), 0xFF0000u); // short literal: just red
+        QVERIFY(!parseVbColor("FFC000").has_value());
+        QVERIFY(!parseVbColor("&HXYZ").has_value());
+
+        // A UTAU Colours theme list (CRLF, one section per theme).
+        const std::string list = "[My Theme]\r\nCOLOR_NOTE_NOR=&H0000FF\r\nCOLOR_BACK=&H000000\r\n"
+                                 "TransformTitle=Hello\r\nUNKNOWN=1\r\n[Empty]\r\n";
+        const auto themes = parseColorThemeList(list);
+        QCOMPARE(themes.size(), size_t(1)); // a section without colors is skipped
+        QCOMPARE(themes[0].name, std::string("My Theme"));
+        QCOMPARE(themes[0].color("COLOR_NOTE_NOR"), 0xFF0000u);
+        QCOMPARE(themes[0].color("COLOR_PIANO2"), 0x404040u); // missing keys use UTAU's standard
+        QCOMPARE(themes[0].transformTitle, std::string("Hello"));
+        // Round trip through our writer.
+        const auto again = parseColorThemeList(writeColorThemeList(themes));
+        QCOMPARE(again.size(), size_t(1));
+        QCOMPARE(again[0].color("COLOR_NOTE_NOR"), 0xFF0000u);
+        QCOMPARE(again[0].transformTitle, std::string("Hello"));
+
+        // Applying to setting.ini replaces COLOR_ keys, keeps the rest, appends what is missing.
+        const std::string ini = "Tool1Path=./wavtool.exe\r\nCOLOR_NOTE_NOR=&HFFC000\r\nMode2PBS=-40\r\n";
+        const std::string out = applyColorThemeToSettingIni(ini, themes[0]);
+        QVERIFY(out.find("Tool1Path=./wavtool.exe\r\n") == 0);
+        QVERIFY(out.find("COLOR_NOTE_NOR=&H0000FF\r\n") != std::string::npos);
+        QVERIFY(out.find("Mode2PBS=-40\r\n") != std::string::npos);
+        QVERIFY(out.find("COLOR_PIANO1=&HFFFFFF") != std::string::npos);
+        QVERIFY(out.find("TransformTitle=Hello") != std::string::npos);
+        QCOMPARE(colorThemeFromSettingIni(out, "x").color("COLOR_NOTE_NOR"), 0xFF0000u);
+
+        // Built-ins: UTAU-RT first (default), a dark one with the dark interface on.
+        const auto builtins = builtinColorThemes();
+        QCOMPARE(builtins.front().name, std::string("UTAU-RT"));
+        QVERIFY(std::any_of(builtins.begin(), builtins.end(), [](const ColorTheme& t) { return t.darkInterface; }));
     }
 
     void testVibratoCentsOnProjectTimeline() {
@@ -1933,6 +2007,288 @@ private slots:
         // An empty project still has exactly one layer
         const Project none = parseUst("");
         QCOMPARE(none.tracks.size(), size_t(1));
+    }
+
+    void testArchiveRefusesUnsafePaths() {
+        using utau::core::sanitizeArchivePath;
+        QVERIFY(sanitizeArchivePath("../x", 0).empty());
+        QVERIFY(sanitizeArchivePath("/etc/passwd", 0).empty());
+        QVERIFY(sanitizeArchivePath("a/../../b", 0).empty());
+        QVERIFY(sanitizeArchivePath("a\\b", 0).empty());
+        QVERIFY(sanitizeArchivePath("C:/x", 0).empty());
+        QCOMPARE(sanitizeArchivePath("pkg/lib/x.so", 1), std::string("lib/x.so"));
+        QCOMPARE(sanitizeArchivePath("./pkg//plugin.txt", 1), std::string("plugin.txt"));
+        QVERIFY(sanitizeArchivePath("pkg/", 1).empty());
+
+        QTemporaryDir tmp;
+        const std::string root = tmp.path().toStdString();
+        std::filesystem::create_directories(root + "/out");
+        {
+            std::ofstream(root + "/good.zip", std::ios::binary)
+                << makeZip({{"pkg/plugin.txt", "name=X\r\n"}, {"install.txt", "readme"}});
+            std::string err;
+            QVERIFY2(utau::core::extractArchive(root + "/good.zip", root + "/out", err, 1), err.c_str());
+            QVERIFY(std::filesystem::exists(root + "/out/plugin.txt"));
+            QVERIFY(!std::filesystem::exists(root + "/out/install.txt")); // only stripped away
+        }
+        {
+            std::ofstream(root + "/evil.zip", std::ios::binary) << makeZip({{"../evil.txt", "x"}});
+            std::string err;
+            QVERIFY(!utau::core::extractArchive(root + "/evil.zip", root + "/out", err));
+            QVERIFY(!std::filesystem::exists(root + "/evil.txt"));
+        }
+    }
+
+    void testHarmonyFollowsKey() {
+        namespace h = utau::core::harmony;
+        std::vector<utau::core::Note> melody;
+        const int scale[] = {60, 62, 64, 65, 67, 69, 71, 72, 67, 64, 60};
+        int t = 0, id = 1;
+        for (int p : scale) {
+            utau::core::Note n;
+            n.id = id++; n.startTick = t; n.lengthTicks = 480; n.noteNum = p; n.lyric = "a";
+            melody.push_back(n);
+            t += 480;
+        }
+        utau::core::Note rest;
+        rest.id = id++; rest.startTick = t; rest.lengthTicks = 480; rest.lyric = "R";
+        melody.push_back(rest);
+
+        std::vector<std::pair<int, int>> td;
+        for (const auto& n : melody) if (n.lyric != "R") td.push_back({n.noteNum, n.lengthTicks});
+        const auto keys = h::detectKeys(td, 1);
+        QCOMPARE(keys.size(), size_t(1));
+        QCOMPARE(keys[0].keyIndex, 0);
+        QVERIFY(!keys[0].minor);
+
+        h::Options o;
+        o.numVoices = 2;
+        const auto r = h::generate(melody, {}, o);
+        QCOMPARE(r.voices.size(), size_t(2));
+        const int inScale[] = {0, 2, 4, 5, 7, 9, 11};
+        for (size_t v = 0; v < 2; ++v) {
+            QCOMPARE(r.voices[v].notes.size(), size_t(11)); // the rest gets no harmony
+            for (size_t i = 0; i < r.voices[v].notes.size(); ++i) {
+                const int p = r.voices[v].notes[i].noteNum;
+                QVERIFY(std::find(std::begin(inScale), std::end(inScale), ((p % 12) + 12) % 12) != std::end(inScale));
+                // Default pop ranges: the first voice sits below the melody, the second above.
+                if (v == 0) QVERIFY(p < melody[i].noteNum);
+                else QVERIFY(p > melody[i].noteNum);
+            }
+        }
+        // Only the selected notes get harmonies.
+        const auto partial = h::generate(melody, {1, 2}, o);
+        QCOMPARE(partial.voices[0].notes.size(), size_t(2));
+    }
+
+    void testAutoPitchLyricsAndBend() {
+        namespace ap = utau::core::autopitch;
+        QCOMPARE(ap::normalizePhoneme("a か"), std::string("か"));
+        QCOMPARE(ap::normalizePhoneme("ka"), std::string("か"));
+        QCOMPARE(ap::normalizePhoneme("カ"), std::string("か"));
+        QCOMPARE(ap::normalizePhoneme(""), std::string("R"));
+        QCOMPARE(ap::classifyPhoneme("あ"), 0);
+        QCOMPARE(ap::classifyPhoneme("ん"), 1);
+        QCOMPARE(ap::classifyPhoneme("か"), 4);
+        QCOMPARE(ap::classifyPhoneme("しゃ"), 3);
+        QCOMPARE(ap::classifyPhoneme("ちゃ"), 6);
+        QCOMPARE(ap::classifyPhoneme(ap::normalizePhoneme("tsu")), 6);
+        QCOMPARE(ap::classifyPhoneme("R"), 9);
+        QCOMPARE(ap::classifyPhoneme("br"), 8);
+
+        std::vector<utau::core::Note> notes(2);
+        notes[0].id = 1; notes[0].startTick = 0; notes[0].lengthTicks = 480; notes[0].noteNum = 60;
+        notes[1].id = 2; notes[1].startTick = 480; notes[1].lengthTicks = 480; notes[1].noteNum = 67;
+        ap::Curve c{{0, 480, 960}, {0, -100, 0}};
+        QCOMPARE(ap::applyToNotes(notes, c, 120.0, {}), 2);
+        // At 120 BPM a tick is ~1.04 ms: the second note's bend starts 40 ms early (Mode2 takeover).
+        QCOMPARE(notes[1].pbStartMs, -40.0);
+        QVERIFY(std::abs(notes[1].pitchBend[8] - (-100.0)) < 0.5);  // sample at the note start
+        QVERIFY(std::abs(notes[0].pitchBend[0]) < 0.5);
+        QVERIFY(notes[0].pitchBend.size() > 95);                    // reaches the next note (500 ms)
+
+        // A bend starts exactly at the note's takeover, even off the 5 ms grid.
+        notes[1].pitchPoints.clear();
+        notes[1].pbsTimeMs = -83.3;
+        notes[1].pbsPitchSemis = -7.0;
+        notes[1].pitchPoints.push_back({120.0, 0.0, utau::core::PitchCurveType::S});
+        ap::Curve flat{{0, 960}, {-150, -150}};
+        ap::applyToNotes(notes, flat, 120.0, {});
+        QVERIFY(std::abs(notes[1].pbStartMs + 83.3) < 1e-9);
+        QVERIFY(maxPitchStep(notes, 0.0, 990.0) < 0.2);
+        // Bending only one of the notes still leaves the line unbroken.
+        for (int only : {1, 2}) {
+            auto part = notes;
+            for (auto& n : part) n.pitchBend.clear();
+            ap::applyToNotes(part, flat, 120.0, {only});
+            QVERIFY2(maxPitchStep(part, 300.0, 700.0) < 0.2, qPrintable(QString::number(maxPitchStep(part, 300.0, 700.0))));
+        }
+    }
+
+    void testAutoPitchShape() {
+        namespace ap = utau::core::autopitch;
+        // Two joined notes, a one-beat silence, then a third note. 1 tick = 1.04 ms.
+        std::vector<utau::core::Note> notes(3);
+        const int starts[] = {0, 960, 2400};
+        for (int i = 0; i < 3; ++i) {
+            auto& n = notes[static_cast<size_t>(i)];
+            n.id = i + 1; n.startTick = starts[i]; n.lengthTicks = 960; n.noteNum = 60 + i;
+        }
+        const ap::Curve flat{{0, 3360}, {-100, -100}};
+        const auto at = [](const ap::Curve& c, int tick) {
+            return c.cents[static_cast<size_t>(std::lower_bound(c.ticks.begin(), c.ticks.end(), tick) - c.ticks.begin())];
+        };
+        // Neutral settings keep the model's curve.
+        const ap::Curve real{{0, 60, 435, 480, 535, 960, 3358}, {-206, -120, -12, -66, -17, -98, -30}};
+        const auto same = ap::shapeCurve(real, notes, 120.0, {});
+        QCOMPARE(at(same, 0), -206);
+        QCOMPARE(at(same, 480), -66);
+        QCOMPARE(at(same, 960), -98);
+        QCOMPARE(same.ticks.back(), 3358);
+        // Each control only reaches its own part of the phrase.
+        const int probes[] = {20, 480, 960, 1400, 1900, 2420, 2900, 3340};
+        const auto kept = [&](double ap::Shape::*on) {
+            ap::Shape s;
+            s.phraseStart = s.transitions = s.sustain = s.phraseEnd = 0.0;
+            s.*on = 1.0;
+            const auto c = ap::shapeCurve(flat, notes, 120.0, s);
+            std::vector<int> out;
+            for (int t : probes) out.push_back(at(c, t));
+            return out;
+        };
+        QCOMPARE(kept(&ap::Shape::phraseStart), (std::vector<int>{-100, 0, 0, 0, 0, -100, 0, 0}));
+        QCOMPARE(kept(&ap::Shape::transitions), (std::vector<int>{0, 0, -100, 0, 0, 0, 0, 0}));
+        QCOMPARE(kept(&ap::Shape::sustain), (std::vector<int>{0, -100, 0, -100, 0, 0, -100, 0}));
+        QCOMPARE(kept(&ap::Shape::phraseEnd), (std::vector<int>{0, 0, 0, 0, -100, 0, 0, -100}));
+        // The limit squeezes peaks and hardly touches small movements; smoothing softens corners.
+        ap::Shape s;
+        s.limitCents = 80.0;
+        const auto limited = ap::shapeCurve(real, notes, 120.0, s);
+        QVERIFY(*std::min_element(limited.cents.begin(), limited.cents.end()) >= -80);
+        QVERIFY(std::abs(at(limited, 435) + 12) <= 1);
+        s = {};
+        s.smoothMs = 30.0;
+        QVERIFY(std::abs(at(ap::shapeCurve(real, notes, 120.0, s), 480)) < 60);
+        s = {};
+        s.amount = 0.0;
+        for (int c : ap::shapeCurve(real, notes, 120.0, s).cents) QCOMPARE(c, 0);
+        // Very short notes: zones overlap, and neutral settings still change nothing.
+        for (auto& n : notes) n.lengthTicks = 60;
+        notes[1].startTick = 60; notes[2].startTick = 120;
+        QCOMPARE(at(ap::shapeCurve(flat, notes, 120.0, {}), 60), -100);
+        QVERIFY(ap::shapeCurve({}, notes, 120.0, {}).ticks.empty());
+    }
+
+    /// Largest change of the sounding pitch between two instants 1 ms apart.
+    static double maxPitchStep(const std::vector<utau::core::Note>& notes, double fromMs, double toMs) {
+        double worst = 0.0, prev = lineAt(notes, fromMs);
+        for (double ms = fromMs + 1.0; ms <= toMs; ms += 1.0) {
+            const double cur = lineAt(notes, ms);
+            worst = std::max(worst, std::abs(cur - prev));
+            prev = cur;
+        }
+        return worst;
+    }
+
+    static double lineAt(const std::vector<utau::core::Note>& notes, double ms) {
+        size_t idx = 0;
+        while (idx + 1 < notes.size() && notes[idx + 1].startTick * (500.0 / 480.0) <= ms) ++idx;
+        return utau::core::pitchLineAtTime(notes, idx, ms / 1000.0, 120.0, true);
+    }
+
+    static std::vector<utau::core::Note> threeNotes(bool explicitPoints) {
+        std::vector<utau::core::Note> notes(3);
+        const int nums[] = {60, 62, 59};
+        for (int i = 0; i < 3; ++i) {
+            auto& n = notes[static_cast<size_t>(i)];
+            n.id = i + 1; n.startTick = i * 480; n.lengthTicks = 480; n.noteNum = nums[i];
+            if (explicitPoints && i > 0) utau::core::ensureDefaultMode2Points(n, &notes[static_cast<size_t>(i - 1)]);
+        }
+        return notes;
+    }
+
+    void testPitchJoinsAcrossNotes() {
+        using namespace utau::core;
+        for (bool explicitPoints : {false, true}) {
+            // Only the first note is bent, up to its end; its neighbour picks the pitch up there.
+            auto notes = threeNotes(explicitPoints);
+            notes[0].pitchBend.assign(110, -180.0);
+            QVERIFY(maxPitchStep(notes, 10.0, 1400.0) < 0.2);
+            QVERIFY(std::abs(lineAt(notes, 459.0) - 58.2) < 0.05);
+            QVERIFY(std::abs(lineAt(notes, 700.0) - 62.0) < 1e-6);
+            // Both sides of a junction, and the next note's preutterance, hear the same line.
+            for (double ms = 300.0; ms < 600.0; ms += 7.0) {
+                QVERIFY(std::abs(pitchLineAtTime(notes, 0, ms / 1000.0, 120.0, true) -
+                                 pitchLineAtTime(notes, 1, ms / 1000.0, 120.0, true)) < 1e-9);
+            }
+            double minMs = 0.0, maxMs = 0.0;
+            pitchSpanMs(notes, 0, 120.0, true, minMs, maxMs);
+            QVERIFY(std::abs(maxMs - 460.0) < 1e-6);
+        }
+        // Vibrato running into the junction, and a control point that ends off the note.
+        auto notes = threeNotes(true);
+        notes[0].vibratoLengthPct = 60.0;
+        notes[0].vbrFadeOutPct = 0.0;
+        notes[0].vibratoDepthCents = 80.0;
+        notes[1].pitchPoints.push_back({200.0, 1.5, PitchCurveType::S});
+        QVERIFY(maxPitchStep(notes, 0.0, 1400.0) < 0.2);
+        // Without Mode2 nothing is carried over: notes step, as before.
+        notes = threeNotes(false);
+        notes[0].pitchBend.assign(110, -180.0);
+        QVERIFY(std::abs(evaluatePitchAtTime(notes, 1, 0.501, 120.0, false) - 62.0) < 1e-9);
+    }
+
+    void testPitchStrokeCrossesNotes() {
+        using namespace utau::core;
+        const auto target = [](double ms) { return 60.5 + 1.2 * std::sin(ms / 90.0); };
+        const auto stroke = [&](std::vector<Note>& notes, double from, double to, double stepMs) {
+            PitchStroke s;
+            const double dir = to > from ? stepMs : -stepMs;
+            double a = from;
+            s.draw(notes, a, target(a), a, target(a), 120.0, true, PitchStroke::Value::MidiPitch);
+            while (std::abs(to - a) > 1e-9) {
+                const double b = std::abs(to - a) < stepMs ? to : a + dir;
+                s.draw(notes, a, target(a), b, target(b), 120.0, true, PitchStroke::Value::MidiPitch);
+                a = b;
+            }
+            s.finish(notes, 120.0, true);
+        };
+        for (bool explicitPoints : {false, true}) {
+            for (double stepMs : {1.7, 8.0, 13.0}) {
+                // The line is exactly what was drawn, in both directions, over old bends or not.
+                for (bool reverse : {false, true}) {
+                    for (bool old : {false, true}) {
+                        auto notes = threeNotes(explicitPoints);
+                        if (old) { notes[0].pitchBend.assign(90, 120.0); notes[1].pitchBend.assign(40, -90.0); }
+                        reverse ? stroke(notes, 1300.0, 100.0, stepMs) : stroke(notes, 100.0, 1300.0, stepMs);
+                        for (double ms = 110.0; ms <= 1290.0; ms += 1.0) {
+                            const double err = std::abs(lineAt(notes, ms) - target(ms));
+                            QVERIFY2(err < 0.08, qPrintable(QString("off by %1 at %2 ms (step %3, reverse %4, old %5)")
+                                                                .arg(err).arg(ms).arg(stepMs).arg(reverse).arg(old)));
+                        }
+                    }
+                }
+                // Strokes that start or stop anywhere around a junction leave no step there.
+                for (double edge = 440.0; edge <= 540.0; edge += 0.5) {
+                    auto a = threeNotes(explicitPoints);
+                    stroke(a, 200.0, edge, stepMs);
+                    QVERIFY2(maxPitchStep(a, 330.0, 900.0) < 0.35,
+                             qPrintable(QString("stop at %1: step %2").arg(edge).arg(maxPitchStep(a, 330.0, 900.0))));
+                    auto b = threeNotes(explicitPoints);
+                    stroke(b, edge, 700.0, stepMs);
+                    QVERIFY2(maxPitchStep(b, 300.0, 680.0) < 0.35,
+                             qPrintable(QString("start at %1: step %2").arg(edge).arg(maxPitchStep(b, 300.0, 680.0))));
+                }
+            }
+        }
+        // A project saved with a rounded PBStart keeps the same line.
+        auto notes = threeNotes(true);
+        stroke(notes, 100.0, 1300.0, 8.0);
+        auto rounded = notes;
+        for (auto& n : rounded) n.pbStartMs += 0.004;
+        for (double ms = 110.0; ms <= 1290.0; ms += 1.0) {
+            QVERIFY(std::abs(lineAt(notes, ms) - lineAt(rounded, ms)) < 0.01);
+        }
     }
 };
 

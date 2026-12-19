@@ -1,11 +1,16 @@
 #include "ui/MainWindow.hpp"
+#include "ui/Translator.hpp"
 #include "core/PitchCurve.hpp"
 #include "tainah.h"
+#include "ui/ColorThemeEditor.hpp"
 #include "ui/PianoRollWidget.hpp"
 #include "ui/RenderProgressOverlay.hpp"
 #include "ui/VoicebankDialogs.hpp"
 
+#include <QApplication>
 #include <QCloseEvent>
+#include <QPalette>
+#include <QStyle>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
@@ -36,6 +41,7 @@ MainWindow::MainWindow(QWidget* parent)
     setupCentralUi();
     setupRenderProgressBar();
     m_pianoRoll->setEnvelopeLink(m_settings.envelopeLink);
+    m_pianoRoll->setFollowContinuous(m_settings.followContinuous);
     setupShortcuts();
     applySettings();
     scanSingersFolder();
@@ -51,7 +57,7 @@ MainWindow::MainWindow(QWidget* parent)
         }
     }
 
-    statusBar()->showMessage(QString("Ready. Engine: %1 | Press F1 for shortcuts.")
+    statusBar()->showMessage(T("Ready. Engine: %1 | Press F1 for shortcuts.")
                                  .arg(QString::fromStdString(m_synth.resamplerName())));
     QTimer::singleShot(0, m_pianoRoll, [this]() {
         m_pianoRoll->setFocus(Qt::OtherFocusReason);
@@ -112,6 +118,14 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     }
 }
 
+void MainWindow::changeEvent(QEvent* event) {
+    // "Automatic" picks the piano roll theme from the system's light/dark mode, so follow a switch.
+    if (event->type() == QEvent::PaletteChange && m_pianoRoll && m_settings.colorTheme.isEmpty()) {
+        m_pianoRoll->setColorTheme(findColorTheme(m_settings.colorTheme));
+    }
+    QMainWindow::changeEvent(event);
+}
+
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     if (watched == m_vbIconLabel && event->type() == QEvent::MouseButtonPress) {
         showVoicebankProfile();
@@ -120,7 +134,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
     return QMainWindow::eventFilter(watched, event);
 }
 
+
 void MainWindow::applySettings() {
+    const core::ColorTheme theme = findColorTheme(m_settings.colorTheme);
+    m_pianoRoll->setColorTheme(theme); // the rest of the window keeps the system style and colors
     if (m_playing) onStop(); else stopRenderThread();
     m_synth.setF0Method(m_settings.f0Method);
     m_synth.setMaxPsolaStretch(m_settings.maxPsolaStretch);
@@ -210,7 +227,7 @@ void MainWindow::applyAutoCrossfade() {
     }
     m_pianoRoll->setNotes(std::move(notes));
     onNotesChanged();
-    statusBar()->showMessage(QString("Auto crossfade (ACPT) applied to %1 transition(s).").arg(appliedCount));
+    statusBar()->showMessage(T("Auto crossfade (ACPT) applied to %1 transition(s).").arg(appliedCount));
 }
 
 void MainWindow::resetAllEnvelopes() {
@@ -220,7 +237,7 @@ void MainWindow::resetAllEnvelopes() {
     }
     m_pianoRoll->setNotes(std::move(notes));
     onNotesChanged();
-    statusBar()->showMessage("Envelopes reset to default.");
+    statusBar()->showMessage(T("Envelopes reset to default."));
 }
 
 void MainWindow::applyBatchLyrics() {
@@ -261,7 +278,7 @@ void MainWindow::onOpenSettings() {
     m_settings.save();
     applySettings();
     scanSingersFolder();
-    statusBar()->showMessage(QString("Settings saved. Resampler: %1 | Wavtool: %2")
+    statusBar()->showMessage(T("Settings saved. Resampler: %1 | Wavtool: %2")
                                  .arg(QString::fromStdString(m_synth.resamplerName()))
                                  .arg(QString::fromStdString(m_synth.wavtoolName())));
 }
@@ -281,18 +298,19 @@ void MainWindow::onPlayToggle() {
         }
     }
     if (!hasAnyNotes) {
-        statusBar()->showMessage("No notes to play.");
+        statusBar()->showMessage(T("No notes to play."));
         return;
     }
 
     stopRenderThread();
     m_playStartTick = m_pianoRoll->playheadTick();
     if (!m_player.startStream(audio::SynthEngine::kDefaultSampleRate, 2)) {
-        QMessageBox::warning(this, "Audio Error", "Failed to initialize audio device (PulseAudio/PipeWire/ALSA).");
+        QMessageBox::warning(this, T("Audio Error"), T("Failed to initialize audio device (PulseAudio/PipeWire/ALSA)."));
         return;
     }
 
     m_playing = true;
+    m_pianoRoll->setPlaybackActive(true);
     m_playTimer->start();
     if (m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
     m_renderCancel.store(false, std::memory_order_release);
@@ -310,7 +328,7 @@ void MainWindow::onPlayToggle() {
             &m_renderProgress);
         m_player.finishStream();
     });
-    statusBar()->showMessage(QString("Playing (%1)...").arg(QString::fromStdString(m_synth.resamplerName())));
+    statusBar()->showMessage(T("Playing (%1)...").arg(QString::fromStdString(m_synth.resamplerName())));
 }
 
 int MainWindow::currentPlaybackTick() const {
@@ -321,6 +339,7 @@ int MainWindow::currentPlaybackTick() const {
 
 void MainWindow::haltPlayback() {
     m_playing = false;
+    m_pianoRoll->setPlaybackActive(false);
     m_playTimer->stop();
     stopRenderThread();
     m_player.stop();
@@ -336,7 +355,7 @@ void MainWindow::onPause() {
     m_playStartTick = tick;
     m_pianoRoll->setPlayheadTick(tick);
     const double sec = tick / static_cast<double>(core::kTicksPerBeat) * 60.0 / std::max(20.0, m_project.tempo);
-    statusBar()->showMessage(QString("Paused at %1:%2")
+    statusBar()->showMessage(T("Paused at %1:%2")
                                  .arg(static_cast<int>(sec) / 60)
                                  .arg(QString::number(std::fmod(sec, 60.0), 'f', 2).rightJustified(5, '0')));
 }
@@ -346,7 +365,7 @@ void MainWindow::onStop() {
     m_playStartTick = 0;
     m_pianoRoll->setPlayheadTick(0);
     if (m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
-    statusBar()->showMessage("Stopped.");
+    statusBar()->showMessage(T("Stopped."));
 }
 
 void MainWindow::onPlaybackTick() {

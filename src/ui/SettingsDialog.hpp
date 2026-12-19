@@ -12,6 +12,8 @@ class QSpinBox;
 
 namespace utau::ui {
 
+class ColorThemeEditor;
+
 struct AppSettings {
     // Engine
     int resamplerMode = 0; // 0 = Tainah, 1 = Builtin TD-PSOLA, 2 = External
@@ -33,9 +35,14 @@ struct AppSettings {
     QString defaultFlags;
     bool auditionOnClick = true;
     bool followPlayhead = true;
+    bool followContinuous = true; ///< Smooth scrolling instead of page flips
     bool envelopeLink = true;
     int undoSteps = 128;          ///< Undo history depth
     int autosaveMinutes = 0;      ///< 0 = autosave off
+
+    // Colors
+    QString colorTheme = "UTAU-RT"; ///< Piano roll theme name (see ColorThemeEditor)
+    QString language;               ///< "" = system, "en", "pt_BR", "ja" (applied at startup)
 
     // Paths
     QString singersDir;
@@ -55,7 +62,9 @@ public:
     AppSettings settings() const;
 
 private:
-    QWidget* buildEngineTab(const AppSettings& current);
+    QWidget* buildRenderingTab(const AppSettings& current);
+    QWidget* buildAdvancedTab(const AppSettings& current);
+    QWidget* buildAppearanceTab(const AppSettings& current);
     QWidget* buildAudioTab(const AppSettings& current);
     QWidget* buildEditorTab(const AppSettings& current);
     QWidget* buildPathsTab(const AppSettings& current);
@@ -86,6 +95,10 @@ private:
 
     // Paths
     QLineEdit* m_singersDirEdit = nullptr;
+
+    // Colors
+    ColorThemeEditor* m_themeEditor = nullptr;
+    QComboBox* m_languageCombo = nullptr;
 };
 
 } // namespace utau::ui

@@ -1,4 +1,5 @@
 #include "ui/OtoEditorWidget.hpp"
+#include "ui/Translator.hpp"
 
 #include <QDoubleSpinBox>
 #include <QEnterEvent>
@@ -107,7 +108,7 @@ protected:
             p.drawLine(m_hoverX, 0, m_hoverX, height());
 
             const double hoverMs = std::clamp(xToMs(m_hoverX), 0.0, totalMs);
-            const QString hud = QString("%1 ms  |  Q:Offset  W:Consonant  E:Overlap  R:Preutterance  T:Cutoff  |  Space:Audition")
+            const QString hud = T("%1 ms  |  Q:Offset  W:Consonant  E:Overlap  R:Preutterance  T:Cutoff  |  Space:Audition")
                                     .arg(hoverMs, 0, 'f', 1);
             p.fillRect(6, height() - 22, std::min(width() - 12, 590), 18, QColor(16, 20, 26, 200));
             p.setPen(QColor(230, 236, 244));
@@ -294,7 +295,7 @@ OtoEditorWidget::OtoEditorWidget(QWidget* parent)
     : QWidget(parent) {
     auto* mainLayout = new QVBoxLayout(this);
 
-    m_fileLabel = new QLabel("No entry selected (hover waveform and use Q/W/E/R/T or drag markers)", this);
+    m_fileLabel = new QLabel(T("No entry selected (hover waveform and use Q/W/E/R/T or drag markers)"), this);
     mainLayout->addWidget(m_fileLabel);
 
     m_waveform = new OtoWaveformWidget(this);
@@ -329,24 +330,24 @@ OtoEditorWidget::OtoEditorWidget(QWidget* parent)
     }
     connect(m_aliasEdit, &QLineEdit::editingFinished, this, &OtoEditorWidget::onSpinEdited);
 
-    form->addRow("Alias:", m_aliasEdit);
-    form->addRow("Offset (Q - blue):", m_offsetSpin);
-    form->addRow("Consonant (W - pink):", m_consonantSpin);
-    form->addRow("Overlap (E - green):", m_overlapSpin);
-    form->addRow("Preutterance (R - red):", m_preutterSpin);
-    form->addRow("Cutoff (T - blue right):", m_cutoffSpin);
+    form->addRow(T("Alias:"), m_aliasEdit);
+    form->addRow(T("Offset (Q - blue):"), m_offsetSpin);
+    form->addRow(T("Consonant (W - pink):"), m_consonantSpin);
+    form->addRow(T("Overlap (E - green):"), m_overlapSpin);
+    form->addRow(T("Preutterance (R - red):"), m_preutterSpin);
+    form->addRow(T("Cutoff (T - blue right):"), m_cutoffSpin);
 
     bottomRow->addLayout(form, 1);
 
     auto* btnCol = new QVBoxLayout();
-    m_auditionBtn = new QPushButton("▶ Audition Slice (Space)", this);
+    m_auditionBtn = new QPushButton(T("▶ Audition Slice (Space)"), this);
     m_auditionBtn->setEnabled(false);
     connect(m_auditionBtn, &QPushButton::clicked, [this]() {
         emit auditionRequested(m_entry);
     });
     btnCol->addWidget(m_auditionBtn);
 
-    m_saveBtn = new QPushButton("Save oto.ini", this);
+    m_saveBtn = new QPushButton(T("Save oto.ini"), this);
     m_saveBtn->setEnabled(false);
     connect(m_saveBtn, &QPushButton::clicked, [this]() {
         emit saveRequested();
@@ -364,7 +365,7 @@ void OtoEditorWidget::setEntry(const core::OtoEntry& entry, std::shared_ptr<cons
     m_wav = std::move(wav);
     m_auditionBtn->setEnabled(m_wav != nullptr && !m_wav->samples.empty());
     m_saveBtn->setEnabled(true);
-    m_fileLabel->setText(QString("WAV: %1  |  Alias: %2  (hover waveform: Q=Offset, W=Consonant, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)")
+    m_fileLabel->setText(T("WAV: %1  |  Alias: %2  (hover waveform: Q=Offset, W=Consonant, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)")
                              .arg(QString::fromStdString(m_entry.wavFile))
                              .arg(QString::fromStdString(m_entry.alias)));
     syncControls();

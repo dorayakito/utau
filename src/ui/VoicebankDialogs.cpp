@@ -1,4 +1,5 @@
 #include "ui/VoicebankDialogs.hpp"
+#include "ui/Translator.hpp"
 #include "core/PrefixMap.hpp"
 
 #include <QDialog>
@@ -19,7 +20,7 @@ void showVoicebankProfileDialog(QWidget* parent,
                                 const core::Voicebank& voicebank,
                                 const QPixmap& fallbackIcon) {
     QDialog dlg(parent);
-    dlg.setWindowTitle(QString("Voicebank Profile - %1").arg(QString::fromStdString(voicebank.name)));
+    dlg.setWindowTitle(T("Voicebank Profile - %1").arg(QString::fromStdString(voicebank.name)));
     dlg.resize(500, 400);
 
     auto* root = new QVBoxLayout(&dlg);
@@ -47,7 +48,7 @@ void showVoicebankProfileDialog(QWidget* parent,
     auto* nameLbl = new QLabel(QString("<b>%1</b>").arg(QString::fromStdString(voicebank.name).toHtmlEscaped()), &dlg);
     infoLayout->addWidget(nameLbl);
     if (!voicebank.author.empty()) {
-        infoLayout->addWidget(new QLabel(QString("Author: %1").arg(QString::fromStdString(voicebank.author)), &dlg));
+        infoLayout->addWidget(new QLabel(T("Author: %1").arg(QString::fromStdString(voicebank.author)), &dlg));
     }
     if (!voicebank.web.empty()) {
         const QString web = QString::fromStdString(voicebank.web);
@@ -56,7 +57,7 @@ void showVoicebankProfileDialog(QWidget* parent,
         infoLayout->addWidget(webLbl);
     }
     if (!voicebank.rootDir.empty()) {
-        auto* dirLbl = new QLabel(QString("Folder: %1").arg(QString::fromStdString(voicebank.rootDir)), &dlg);
+        auto* dirLbl = new QLabel(T("Folder: %1").arg(QString::fromStdString(voicebank.rootDir)), &dlg);
         dirLbl->setWordWrap(true);
         infoLayout->addWidget(dirLbl);
     }
@@ -87,12 +88,12 @@ bool showPrefixMapDialog(QWidget* parent,
                          const core::Voicebank& voicebank,
                          audio::VoicebankCache& vbCache) {
     QDialog dlg(parent);
-    dlg.setWindowTitle(QString("Prefix Map - %1").arg(QString::fromStdString(voicebank.name)));
+    dlg.setWindowTitle(T("Prefix Map - %1").arg(QString::fromStdString(voicebank.name)));
     dlg.resize(440, 520);
 
     auto* root = new QVBoxLayout(&dlg);
     auto* infoLbl = new QLabel(
-        "Map MIDI pitches (C7 down to C1) to alias prefixes and suffixes (prefix.map).", &dlg);
+        T("Map MIDI pitches (C7 down to C1) to alias prefixes and suffixes (prefix.map)."), &dlg);
     infoLbl->setWordWrap(true);
     root->addWidget(infoLbl);
 
@@ -136,7 +137,7 @@ bool showPrefixMapDialog(QWidget* parent,
         if (!voicebank.rootDir.empty()) {
             const auto pmPath = std::filesystem::path(voicebank.rootDir) / "prefix.map";
             if (!newMap.saveToFile(pmPath.string())) {
-                QMessageBox::warning(&dlg, "Prefix Map Error", "Could not save prefix.map to voicebank folder.");
+                QMessageBox::warning(&dlg, T("Prefix Map Error"), T("Could not save prefix.map to voicebank folder."));
                 return;
             }
         }

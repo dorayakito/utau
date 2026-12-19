@@ -82,7 +82,7 @@ std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes
     for (size_t i = 0; i < numSamples; ++i) {
         const double localSec = static_cast<double>(i) / sampleRate;
         const double absTimeSec = noteStartSec + localSec;
-        const double midiPitch = core::evaluatePitchAtTime(sortedNotes, noteIndex, absTimeSec, tempo, mode2);
+        const double midiPitch = core::pitchLineAtTime(sortedNotes, noteIndex, absTimeSec, tempo, mode2);
         const double freq = midiToFreq(midiPitch);
 
         phase += freq / sampleRate;

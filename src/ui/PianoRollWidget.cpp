@@ -15,6 +15,7 @@ PianoRollWidget::PianoRollWidget(QWidget* parent)
     setFocusPolicy(Qt::StrongFocus);
     setMouseTracking(true);
     setMinimumSize(640, 420);
+    setColorTheme(core::builtinColorThemes().front());
 
     m_hScroll = new QScrollBar(Qt::Horizontal, this);
     m_vScroll = new QScrollBar(Qt::Vertical, this);
@@ -47,6 +48,12 @@ void PianoRollWidget::setNotes(std::vector<core::Note> notes) {
     update();
 }
 
+void PianoRollWidget::replaceNotes(std::vector<core::Note> notes) {
+    m_notes = std::move(notes);
+    syncAutoMode2Connections();
+    update();
+}
+
 void PianoRollWidget::setEditTool(EditTool tool) {
     m_tool = tool;
     setCursor(tool == EditTool::DrawPitch || tool == EditTool::DrawNote ? Qt::CrossCursor : Qt::ArrowCursor);
@@ -73,6 +80,38 @@ void PianoRollWidget::setSnapTicks(int ticks) {
 
 void PianoRollWidget::setGhostTracks(std::vector<GhostTrack> ghostTracks) {
     m_ghostTracks = std::move(ghostTracks);
+    update();
+}
+
+void PianoRollWidget::setColorTheme(const core::ColorTheme& theme) {
+    auto c = [&](const char* key) {
+        const uint32_t rgb = theme.color(key);
+        return QColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF);
+    };
+    Palette& pl = m_palette;
+    pl.whiteKey = c("COLOR_PIANO1");      pl.blackKey = c("COLOR_PIANO2");
+    pl.rowWhite = c("COLOR_ROLL1");       pl.rowBlack = c("COLOR_ROLL2");
+    pl.rowDivider = c("COLOR_SHADOW");    pl.barLine = c("COLOR_SEPA1");
+    pl.beatLine = c("COLOR_SEPA2");       pl.rulerBack = c("COLOR_BACK");
+    pl.text = c("COLOR_FORE");
+    pl.note = c("COLOR_NOTE_NOR");        pl.noteTop = c("COLOR_NOTE_TOP");
+    pl.noteSel = c("COLOR_NOTE_SEL");     pl.noteText = c("COLOR_NOTE_TNOR");
+    pl.noteTextTop = c("COLOR_NOTE_TTOP"); pl.noteTextSel = c("COLOR_NOTE_TSEL");
+    pl.rest = c("COLOR_NOTE_RNOR");       pl.restTop = c("COLOR_NOTE_RTOP");
+    pl.restSel = c("COLOR_NOTE_RSEL");
+    pl.pitch = c("COLOR_PTCH_NOR");       pl.pitchSel = c("COLOR_PTCH_SEL");
+    pl.tempoInitial = c("COLOR_TEMPO_ALL"); pl.tempoChange = c("COLOR_TEMPO_NOR");
+    // UTAU-RT extensions: a UTAU theme without them gets lanes derived from its roll colors.
+    auto ext = [&](const char* key, const QColor& fallback) {
+        const auto v = theme.find(key);
+        return v ? QColor((*v >> 16) & 0xFF, (*v >> 8) & 0xFF, *v & 0xFF) : fallback;
+    };
+    pl.canvas = ext("UTAURT_CANVAS", pl.rowBlack);
+    pl.panel = ext("UTAURT_PANEL", pl.rulerBack.darker(104));
+    pl.laneBack = ext("UTAURT_LANE_BACK", pl.rowWhite);
+    pl.laneLine = ext("UTAURT_LANE_LINE", pl.rowDivider);
+    pl.laneText = ext("UTAURT_LANE_TEXT", pl.text);
+    pl.dark = pl.rowWhite.lightnessF() < 0.45;
     update();
 }
 
@@ -113,12 +152,29 @@ void PianoRollWidget::setPlayheadTick(int tick) {
     update();
 }
 
+void PianoRollWidget::setPlaybackActive(bool active) {
+    if (m_playbackActive == active) return;
+    m_playbackActive = active;
+    update();
+}
+
 void PianoRollWidget::followPlayhead(bool force) {
     if (!m_hScroll) return;
     const int viewLeft = kKeyWidth;
     const int viewRight = viewportWidth();
     const int viewW = std::max(1, viewRight - viewLeft);
     const int x = tickToX(m_playheadTick);
+    const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+    const int playheadPx = static_cast<int>(std::lround(m_playheadTick * pxPerTick));
+
+    if (m_followContinuous) {
+        // Hold the playhead at a third of the view; before it gets there the view stays at 0.
+        const int target = std::max(0, playheadPx - viewW / 3);
+        if (target > m_hScroll->maximum()) m_hScroll->setMaximum(target);
+        if (m_hScroll->value() != target) m_hScroll->setValue(target);
+        m_lastFollowX = tickToX(m_playheadTick);
+        return;
+    }
 
     // Page flip when the playhead reaches 90% of the view; land it at 10% from the left.
     const int flipX = viewLeft + static_cast<int>(viewW * 0.9);
@@ -128,9 +184,7 @@ void PianoRollWidget::followPlayhead(bool force) {
     const bool needsPage = force ? (x < viewLeft || x > flipX)
                                  : (x > flipX && (inView || wasInView));
     if (needsPage) {
-        const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
-        const int target = static_cast<int>(std::lround(m_playheadTick * pxPerTick)) -
-                           static_cast<int>(viewW * 0.1);
+        const int target = playheadPx - static_cast<int>(viewW * 0.1);
         // Extend the scroll range if playback runs past the last note
         if (target > m_hScroll->maximum()) m_hScroll->setMaximum(target);
         m_hScroll->setValue(std::max(0, target));
@@ -279,7 +333,11 @@ double PianoRollWidget::yToPitch(int y) const {
 }
 
 int PianoRollWidget::pitchToY(double pitch) const {
-    return static_cast<int>(std::round(kRulerHeight + (kMaxNote - pitch + 0.5) * m_rowHeight - m_scrollY));
+    return static_cast<int>(std::round(pitchToYF(pitch)));
+}
+
+double PianoRollWidget::pitchToYF(double pitch) const {
+    return kRulerHeight + (kMaxNote - pitch + 0.5) * m_rowHeight - m_scrollY;
 }
 
 int PianoRollWidget::snapTick(int tick) const {

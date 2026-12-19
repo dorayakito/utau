@@ -1,4 +1,6 @@
 #include "ui/SettingsDialog.hpp"
+#include "ui/Translator.hpp"
+#include "ui/ColorThemeEditor.hpp"
 
 #include "audio/AudioPlayer.hpp"
 
@@ -41,9 +43,12 @@ AppSettings AppSettings::load() {
     s.defaultFlags = qs.value("general/defaultFlags").toString();
     s.auditionOnClick = qs.value("general/auditionOnClick", true).toBool();
     s.followPlayhead = qs.value("view/followPlayhead", true).toBool();
+    s.followContinuous = qs.value("view/followContinuous", true).toBool();
     s.envelopeLink = qs.value("edit/envelopeLink", true).toBool();
     s.undoSteps = qs.value("edit/undoSteps", 128).toInt();
     s.autosaveMinutes = qs.value("edit/autosaveMinutes", 0).toInt();
+    s.colorTheme = qs.value("ui/colorTheme", QString()).toString() /* empty = automatic */;
+    s.language = qs.value("ui/language").toString();
     s.singersDir = qs.value("paths/singersDir").toString();
     s.lastVoicebankDir = qs.value("paths/lastVoicebankDir").toString();
     s.recentProjects = qs.value("files/recentProjects").toStringList();
@@ -67,9 +72,12 @@ void AppSettings::save() const {
     qs.setValue("general/defaultFlags", defaultFlags);
     qs.setValue("general/auditionOnClick", auditionOnClick);
     qs.setValue("view/followPlayhead", followPlayhead);
+    qs.setValue("view/followContinuous", followContinuous);
     qs.setValue("edit/envelopeLink", envelopeLink);
     qs.setValue("edit/undoSteps", undoSteps);
     qs.setValue("edit/autosaveMinutes", autosaveMinutes);
+    qs.setValue("ui/colorTheme", colorTheme);
+    qs.setValue("ui/language", language);
     qs.setValue("paths/singersDir", singersDir);
     qs.setValue("paths/lastVoicebankDir", lastVoicebankDir);
     qs.setValue("files/recentProjects", recentProjects);
@@ -86,44 +94,75 @@ void AppSettings::addRecentProject(const QString& path) {
 
 SettingsDialog::SettingsDialog(const AppSettings& current, QWidget* parent)
     : QDialog(parent), m_base(current) {
-    setWindowTitle("Settings - UTAU-RT");
+    setWindowTitle(T("Settings - UTAU-RT"));
     setMinimumWidth(560);
 
     auto* root = new QVBoxLayout(this);
 
     auto* tabs = new QTabWidget(this);
-    tabs->addTab(buildEngineTab(current), "Engine");
-    tabs->addTab(buildAudioTab(current), "Audio");
-    tabs->addTab(buildEditorTab(current), "Editor");
-    tabs->addTab(buildPathsTab(current), "Paths");
+    tabs->addTab(buildAppearanceTab(current), T("Appearance"));
+    tabs->addTab(buildRenderingTab(current), T("Rendering"));
+    tabs->addTab(buildAudioTab(current), T("Audio"));
+    tabs->addTab(buildEditorTab(current), T("Editor"));
+    tabs->addTab(buildPathsTab(current), T("Paths"));
+    tabs->addTab(buildAdvancedTab(current), T("Advanced"));
     root->addWidget(tabs);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this]() {
+        m_themeEditor->commit(); // user themes are saved only on OK
+        accept();
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     root->addWidget(buttons);
 }
 
-QWidget* SettingsDialog::buildEngineTab(const AppSettings& current) {
+QWidget* SettingsDialog::buildAppearanceTab(const AppSettings& current) {
     auto* page = new QWidget(this);
     auto* root = new QVBoxLayout(page);
 
-    auto* engGroup = new QGroupBox("Synthesis Engine (Resampler & Wavtool)", page);
+    auto* langRow = new QFormLayout();
+    m_languageCombo = new QComboBox(page);
+    int count = 0;
+    const LanguageInfo* langs = languages(count);
+    for (int i = 0; i < count; ++i) {
+        const QString code = QString::fromUtf8(langs[i].code);
+        m_languageCombo->addItem(code.isEmpty() ? T("System") : QString::fromUtf8(langs[i].nativeName), code);
+    }
+    m_languageCombo->setCurrentIndex(std::max(0, m_languageCombo->findData(current.language)));
+    auto* restartNote = new QLabel(T("Applies after restart."), page);
+    restartNote->setEnabled(false);
+    auto* langLine = new QHBoxLayout();
+    langLine->addWidget(m_languageCombo);
+    langLine->addWidget(restartNote, 1);
+    langRow->addRow(T("Language:"), langLine);
+    root->addLayout(langRow);
+
+    m_themeEditor = new ColorThemeEditor(current.colorTheme, page);
+    root->addWidget(m_themeEditor, 1);
+    return page;
+}
+
+QWidget* SettingsDialog::buildRenderingTab(const AppSettings& current) {
+    auto* page = new QWidget(this);
+    auto* root = new QVBoxLayout(page);
+
+    auto* engGroup = new QGroupBox(T("Engine"), page);
     auto* engForm = new QFormLayout(engGroup);
 
     m_resampCombo = new QComboBox(engGroup);
-    m_resampCombo->addItem("Tainah Engine (Native WORLD / LGPL-3.0)", 0);
-    m_resampCombo->addItem("Built-in TD-PSOLA (.frq)", 1);
-    m_resampCombo->addItem("External Executable (ELF or .exe)", 2);
+    m_resampCombo->addItem(T("Tainah (WORLD)"), 0);
+    m_resampCombo->addItem(T("TD-PSOLA"), 1);
+    m_resampCombo->addItem(T("External"), 2);
     m_resampCombo->setCurrentIndex(std::clamp(current.resamplerMode, 0, 2));
 
     auto* resRow = new QHBoxLayout();
     m_resampPathEdit = new QLineEdit(current.externalResamplerPath, engGroup);
-    auto* resBrowse = new QPushButton("Browse...", engGroup);
+    auto* resBrowse = new QPushButton(T("Browse..."), engGroup);
     resRow->addWidget(m_resampPathEdit, 1);
     resRow->addWidget(resBrowse);
     connect(resBrowse, &QPushButton::clicked, [this]() {
-        const QString f = QFileDialog::getOpenFileName(this, "Select External Resampler");
+        const QString f = QFileDialog::getOpenFileName(this, T("Select External Resampler"));
         if (!f.isEmpty()) m_resampPathEdit->setText(f);
     });
     auto syncResEnabled = [this, resBrowse]() {
@@ -135,22 +174,22 @@ QWidget* SettingsDialog::buildEngineTab(const AppSettings& current) {
     syncResEnabled();
 
     m_f0Combo = new QComboBox(engGroup);
-    m_f0Combo->addItem("DIO (Fast, low latency)", 2);
-    m_f0Combo->addItem("Harvest (High accuracy)", 1);
+    m_f0Combo->addItem(T("DIO (fast)"), 2);
+    m_f0Combo->addItem(T("Harvest (accurate)"), 1);
     m_f0Combo->setCurrentIndex(current.f0Method == 1 ? 1 : 0);
 
     m_wtCombo = new QComboBox(engGroup);
-    m_wtCombo->addItem("wavtool-yawu (Native LGPL-3.0 + NCC Crossfade)", 0);
-    m_wtCombo->addItem("External Executable (ELF or .exe)", 1);
+    m_wtCombo->addItem("wavtool-yawu", 0);
+    m_wtCombo->addItem(T("External"), 1);
     m_wtCombo->setCurrentIndex(std::clamp(current.wavtoolMode, 0, 1));
 
     auto* wtRow = new QHBoxLayout();
     m_wtPathEdit = new QLineEdit(current.externalWavtoolPath, engGroup);
-    auto* wtBrowse = new QPushButton("Browse...", engGroup);
+    auto* wtBrowse = new QPushButton(T("Browse..."), engGroup);
     wtRow->addWidget(m_wtPathEdit, 1);
     wtRow->addWidget(wtBrowse);
     connect(wtBrowse, &QPushButton::clicked, [this]() {
-        const QString f = QFileDialog::getOpenFileName(this, "Select External Wavtool");
+        const QString f = QFileDialog::getOpenFileName(this, T("Select External Wavtool"));
         if (!f.isEmpty()) m_wtPathEdit->setText(f);
     });
     auto syncWtEnabled = [this, wtBrowse]() {
@@ -161,14 +200,14 @@ QWidget* SettingsDialog::buildEngineTab(const AppSettings& current) {
     connect(m_wtCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), syncWtEnabled);
     syncWtEnabled();
 
-    engForm->addRow("Resampler:", m_resampCombo);
-    engForm->addRow("Resampler Path:", resRow);
-    engForm->addRow("Tainah F0 Method:", m_f0Combo);
-    engForm->addRow("Wavtool:", m_wtCombo);
-    engForm->addRow("Wavtool Path:", wtRow);
+    engForm->addRow(T("Resampler:"), m_resampCombo);
+    engForm->addRow(T("Path:"), resRow);
+    engForm->addRow(T("F0 method:"), m_f0Combo);
+    engForm->addRow(T("Wavtool:"), m_wtCombo);
+    engForm->addRow(T("Path:"), wtRow);
     root->addWidget(engGroup);
 
-    auto* stretchGroup = new QGroupBox("Time-stretch", page);
+    auto* stretchGroup = new QGroupBox(T("Notes"), page);
     auto* stretchForm = new QFormLayout(stretchGroup);
 
     m_maxStretchSpin = new QDoubleSpinBox(stretchGroup);
@@ -176,11 +215,9 @@ QWidget* SettingsDialog::buildEngineTab(const AppSettings& current) {
     m_maxStretchSpin->setSingleStep(0.1);
     m_maxStretchSpin->setDecimals(2);
     m_maxStretchSpin->setSuffix(" x");
-    m_maxStretchSpin->setSpecialValueText("No limit");
+    m_maxStretchSpin->setSpecialValueText(T("No limit"));
     m_maxStretchSpin->setValue(std::clamp(current.maxPsolaStretch, 0.0, 4.0));
-    m_maxStretchSpin->setToolTip(
-        "PSOLA repeats grains when it stretches a vowel far beyond its recorded length, which sounds grainy.\n"
-        "Notes that need more stretch than this are rendered with Tainah instead. 0 = no limit.");
+    m_maxStretchSpin->setToolTip(T("Longer stretches use Tainah."));
 
     m_minCrossfadeSpin = new QDoubleSpinBox(stretchGroup);
     m_minCrossfadeSpin->setRange(5.0, 120.0);
@@ -188,38 +225,44 @@ QWidget* SettingsDialog::buildEngineTab(const AppSettings& current) {
     m_minCrossfadeSpin->setDecimals(0);
     m_minCrossfadeSpin->setSuffix(" ms");
     m_minCrossfadeSpin->setValue(std::clamp(current.minCrossfadeMs, 5.0, 120.0));
-    m_minCrossfadeSpin->setToolTip("Shortest automatic crossfade between adjacent notes (5 ms anti-click floor always applies).");
 
-    stretchForm->addRow("Max PSOLA stretch:", m_maxStretchSpin);
-    stretchForm->addRow("Min automatic crossfade:", m_minCrossfadeSpin);
+
+    stretchForm->addRow(T("PSOLA stretch limit:"), m_maxStretchSpin);
+    stretchForm->addRow(T("Min crossfade:"), m_minCrossfadeSpin);
     root->addWidget(stretchGroup);
 
-    auto* cacheGroup = new QGroupBox("Cache", page);
+    auto* wineLabel = new QLabel(
+        !QStandardPaths::findExecutable("wine").isEmpty() ? T("Wine found: .exe tools work.")
+                                                          : T("Wine not found: Linux tools only."),
+        page);
+    wineLabel->setEnabled(false);
+    root->addWidget(wineLabel);
+    root->addStretch(1);
+    return page;
+}
+
+QWidget* SettingsDialog::buildAdvancedTab(const AppSettings& current) {
+    auto* page = new QWidget(this);
+    auto* root = new QVBoxLayout(page);
+
+    auto* cacheGroup = new QGroupBox(T("Cache"), page);
     auto* cacheForm = new QFormLayout(cacheGroup);
 
     m_noteCacheSpin = new QSpinBox(cacheGroup);
     m_noteCacheSpin->setRange(16, 2048);
     m_noteCacheSpin->setSuffix(" MB");
     m_noteCacheSpin->setValue(std::clamp(current.noteCacheMb, 16, 2048));
-    m_noteCacheSpin->setToolTip("Memory used by rendered notes. Least recently used notes are dropped first.");
+
 
     m_diskCacheSpin = new QSpinBox(cacheGroup);
     m_diskCacheSpin->setRange(16, 8192);
     m_diskCacheSpin->setSuffix(" MB");
     m_diskCacheSpin->setValue(std::clamp(current.diskCacheMb, 16, 8192));
-    m_diskCacheSpin->setToolTip("Disk used by voice analysis files. Least recently used files are removed past this size.");
 
-    cacheForm->addRow("Rendered notes (memory):", m_noteCacheSpin);
-    cacheForm->addRow("Voice analysis (disk):", m_diskCacheSpin);
+
+    cacheForm->addRow(T("Notes (memory):"), m_noteCacheSpin);
+    cacheForm->addRow(T("Analysis (disk):"), m_diskCacheSpin);
     root->addWidget(cacheGroup);
-
-    auto* wineLabel = new QLabel(
-        !QStandardPaths::findExecutable("wine").isEmpty()
-            ? "Wine detected: Windows (.exe) resamplers and wavtools are supported."
-            : "Note: 'wine' not found on PATH; only native Linux binaries can run.",
-        page);
-    wineLabel->setWordWrap(true);
-    root->addWidget(wineLabel);
     root->addStretch(1);
     return page;
 }
@@ -228,17 +271,17 @@ QWidget* SettingsDialog::buildAudioTab(const AppSettings& current) {
     auto* page = new QWidget(this);
     auto* root = new QVBoxLayout(page);
 
-    auto* outGroup = new QGroupBox("Playback", page);
+    auto* outGroup = new QGroupBox(T("Playback"), page);
     auto* outForm = new QFormLayout(outGroup);
 
     m_deviceCombo = new QComboBox(outGroup);
-    m_deviceCombo->addItem("System default", QString());
+    m_deviceCombo->addItem(T("System default"), QString());
     for (const std::string& name : audio::AudioPlayer::outputDevices()) {
         m_deviceCombo->addItem(QString::fromStdString(name), QString::fromStdString(name));
     }
     // Keep a saved device that is currently unplugged selectable, so opening Settings never drops it.
     if (!current.audioDevice.isEmpty() && m_deviceCombo->findData(current.audioDevice) < 0) {
-        m_deviceCombo->addItem(current.audioDevice + " (not found)", current.audioDevice);
+        m_deviceCombo->addItem(current.audioDevice + T(" (not found)"), current.audioDevice);
     }
     m_deviceCombo->setCurrentIndex(std::max(0, m_deviceCombo->findData(current.audioDevice)));
 
@@ -248,10 +291,10 @@ QWidget* SettingsDialog::buildAudioTab(const AppSettings& current) {
     m_primeSpin->setDecimals(1);
     m_primeSpin->setSuffix(" s");
     m_primeSpin->setValue(std::clamp(current.streamPrimeSec, 0.3, 4.0));
-    m_primeSpin->setToolTip("Audio rendered ahead before playback starts. Higher = fewer dropouts, more start delay.");
+    m_primeSpin->setToolTip(T("Higher: fewer dropouts, slower start."));
 
-    outForm->addRow("Output device:", m_deviceCombo);
-    outForm->addRow("Pre-buffer before play:", m_primeSpin);
+    outForm->addRow(T("Device:"), m_deviceCombo);
+    outForm->addRow(T("Pre-buffer:"), m_primeSpin);
     root->addWidget(outGroup);
     root->addStretch(1);
     return page;
@@ -261,7 +304,7 @@ QWidget* SettingsDialog::buildEditorTab(const AppSettings& current) {
     auto* page = new QWidget(this);
     auto* root = new QVBoxLayout(page);
 
-    auto* genGroup = new QGroupBox("Defaults", page);
+    auto* genGroup = new QGroupBox(T("Defaults"), page);
     auto* genForm = new QFormLayout(genGroup);
 
     m_defaultTempoSpin = new QDoubleSpinBox(genGroup);
@@ -270,33 +313,30 @@ QWidget* SettingsDialog::buildEditorTab(const AppSettings& current) {
     m_defaultTempoSpin->setValue(current.defaultTempo);
 
     m_defaultFlagsEdit = new QLineEdit(current.defaultFlags, genGroup);
-    m_defaultFlagsEdit->setPlaceholderText("e.g. g0B0");
-
-    m_auditionCheck = new QCheckBox("Audition notes on click / pitch drag", genGroup);
+    m_auditionCheck = new QCheckBox(T("Play notes on click"), genGroup);
     m_auditionCheck->setChecked(current.auditionOnClick);
 
-    genForm->addRow("Default Tempo (BPM):", m_defaultTempoSpin);
-    genForm->addRow("Default Global Flags:", m_defaultFlagsEdit);
+    genForm->addRow(T("Tempo (BPM):"), m_defaultTempoSpin);
+    genForm->addRow(T("Flags:"), m_defaultFlagsEdit);
     genForm->addRow("", m_auditionCheck);
     root->addWidget(genGroup);
 
-    auto* histGroup = new QGroupBox("History & Recovery", page);
+    auto* histGroup = new QGroupBox(T("History"), page);
     auto* histForm = new QFormLayout(histGroup);
 
     m_undoSpin = new QSpinBox(histGroup);
     m_undoSpin->setRange(16, 512);
     m_undoSpin->setValue(std::clamp(current.undoSteps, 16, 512));
-    m_undoSpin->setToolTip("How many edits Undo can step back through.");
 
     m_autosaveSpin = new QSpinBox(histGroup);
     m_autosaveSpin->setRange(0, 60);
     m_autosaveSpin->setSuffix(" min");
-    m_autosaveSpin->setSpecialValueText("Off");
+    m_autosaveSpin->setSpecialValueText(T("Off"));
     m_autosaveSpin->setValue(std::clamp(current.autosaveMinutes, 0, 60));
-    m_autosaveSpin->setToolTip("Writes a recovery copy of unsaved changes at this interval. The project file itself is not changed.");
+    m_autosaveSpin->setToolTip(T("Saves a recovery copy; the project file is not changed."));
 
-    histForm->addRow("Undo steps:", m_undoSpin);
-    histForm->addRow("Autosave recovery copy every:", m_autosaveSpin);
+    histForm->addRow(T("Undo steps:"), m_undoSpin);
+    histForm->addRow(T("Autosave:"), m_autosaveSpin);
     root->addWidget(histGroup);
     root->addStretch(1);
     return page;
@@ -306,21 +346,21 @@ QWidget* SettingsDialog::buildPathsTab(const AppSettings& current) {
     auto* page = new QWidget(this);
     auto* root = new QVBoxLayout(page);
 
-    auto* pathsGroup = new QGroupBox("Folders", page);
+    auto* pathsGroup = new QGroupBox(T("Folders"), page);
     auto* pathsForm = new QFormLayout(pathsGroup);
 
     auto* singersRow = new QHBoxLayout();
     m_singersDirEdit = new QLineEdit(current.singersDir, pathsGroup);
-    m_singersDirEdit->setPlaceholderText("Default (cantores/)");
-    auto* singersBrowse = new QPushButton("Browse...", pathsGroup);
+
+    auto* singersBrowse = new QPushButton(T("Browse..."), pathsGroup);
     singersRow->addWidget(m_singersDirEdit, 1);
     singersRow->addWidget(singersBrowse);
     connect(singersBrowse, &QPushButton::clicked, [this]() {
-        const QString d = QFileDialog::getExistingDirectory(this, "Select Singers Folder");
+        const QString d = QFileDialog::getExistingDirectory(this, T("Select Singers Folder"));
         if (!d.isEmpty()) m_singersDirEdit->setText(d);
     });
 
-    pathsForm->addRow("Singers Folder:", singersRow);
+    pathsForm->addRow(T("Singers:"), singersRow);
     root->addWidget(pathsGroup);
     root->addStretch(1);
     return page;
@@ -344,6 +384,8 @@ AppSettings SettingsDialog::settings() const {
     out.auditionOnClick = m_auditionCheck->isChecked();
     out.undoSteps = m_undoSpin->value();
     out.autosaveMinutes = m_autosaveSpin->value();
+    out.colorTheme = m_themeEditor->activeThemeName();
+    out.language = m_languageCombo->currentData().toString();
     out.singersDir = m_singersDirEdit->text().trimmed();
     return out;
 }

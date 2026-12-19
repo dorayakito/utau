@@ -1,5 +1,6 @@
 // PianoRollWidget: painting (grid, keyboard, notes, pitch curves, parameter lanes).
 #include "ui/PianoRollWidget.hpp"
+#include "ui/Translator.hpp"
 #include "core/Vibrato.hpp"
 #include "core/PitchCurve.hpp"
 
@@ -13,6 +14,25 @@
 namespace utau::ui {
 
 namespace {
+
+/// a*t + b*(1-t), per channel.
+QColor mix(const QColor& a, const QColor& b, double t) {
+    auto ch = [&](int x, int y) { return static_cast<int>(std::lround(x * t + y * (1.0 - t))); };
+    return QColor(ch(a.red(), b.red()), ch(a.green(), b.green()), ch(a.blue(), b.blue()));
+}
+
+/// One device pixel wide whatever the screen scale: a plain 1 px pen is two pixels on a 2x
+/// display, which made the grid and note outlines look heavy.
+QPen hair(const QColor& c, Qt::PenStyle style = Qt::SolidLine) {
+    QPen pen(c, 0, style);
+    pen.setCosmetic(true);
+    return pen;
+}
+
+/// A line a little more visible than `c` on its background (darker on light themes).
+QColor stronger(const QColor& c, bool dark) {
+    return dark ? c.lighter(135) : c.darker(118);
+}
 
 bool isBlackKey(int midiNote) {
     const int pc = ((midiNote % 12) + 12) % 12;
@@ -42,7 +62,8 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
     const QRect gridArea(kKeyWidth, kRulerHeight, vw - kKeyWidth, gridBottom - kRulerHeight);
     const QRect paramArea(kKeyWidth, gridBottom, vw - kKeyWidth, kParamLaneHeight);
 
-    p.fillRect(rect(), QColor(235, 238, 242));
+    p.fillRect(rect(), m_palette.canvas);
+    const QColor frame = mix(m_palette.text, m_palette.panel, 0.4);
 
     drawGrid(p, gridArea);
     drawNotes(p, gridArea);
@@ -62,23 +83,23 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
     }
 
     // Top-left corner header (Voicebank name area like classic UTAU)
-    p.fillRect(0, 0, kKeyWidth, kRulerHeight, QColor(232, 236, 242));
-    p.setPen(QColor(145, 155, 168));
+    p.fillRect(0, 0, kKeyWidth, kRulerHeight, m_palette.panel);
+    p.setPen(frame);
     p.drawRect(0, 0, kKeyWidth - 1, kRulerHeight - 1);
-    p.setPen(QColor(24, 68, 168));
+    p.setPen(m_palette.tempoInitial);
     p.drawText(QRect(4, 0, kKeyWidth - 8, kRulerHeight), Qt::AlignVCenter | Qt::AlignLeft, m_voicebankName);
 
     // Bottom-left parameter lane label + classic [!] [A] [w] [P] [~] badges
-    p.fillRect(0, gridBottom, kKeyWidth, kParamLaneHeight, QColor(228, 231, 236));
-    p.setPen(QColor(145, 155, 168));
+    p.fillRect(0, gridBottom, kKeyWidth, kParamLaneHeight, m_palette.panel);
+    p.setPen(frame);
     p.drawRect(0, gridBottom, kKeyWidth - 1, kParamLaneHeight - 1);
-    QString modeLabel = "Intensity";
+    QString modeLabel = T("Intensity");
     QString rangeLabel = "0 – 200";
-    if (m_paramMode == ParamMode::Velocity) { modeLabel = "Velocity"; }
-    else if (m_paramMode == ParamMode::Modulation) { modeLabel = "Modulation"; }
-    else if (m_paramMode == ParamMode::Envelope) { modeLabel = "Envelope"; rangeLabel = "volume · p1–p5"; }
-    else if (m_paramMode == ParamMode::PitchBend) { modeLabel = "PitchBend"; rangeLabel = "±1200 ct"; }
-    else if (m_paramMode == ParamMode::Crossfade) { modeLabel = "Crossfade"; rangeLabel = "ms"; }
+    if (m_paramMode == ParamMode::Velocity) { modeLabel = T("Velocity"); }
+    else if (m_paramMode == ParamMode::Modulation) { modeLabel = T("Modulation"); }
+    else if (m_paramMode == ParamMode::Envelope) { modeLabel = T("Envelope"); rangeLabel = T("volume · p1–p5"); }
+    else if (m_paramMode == ParamMode::PitchBend) { modeLabel = T("PitchBend"); rangeLabel = "±1200 ct"; }
+    else if (m_paramMode == ParamMode::Crossfade) { modeLabel = T("Crossfade"); rangeLabel = "ms"; }
     else if (m_paramMode == ParamMode::Flag) {
         modeLabel = m_flagLabel;
         rangeLabel = QString("%1 … %2").arg(m_flagMin).arg(m_flagMax);
@@ -87,7 +108,7 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
     QFont titleFont = p.font();
     titleFont.setBold(true);
     p.setFont(titleFont);
-    p.setPen(QColor(40, 48, 58));
+    p.setPen(m_palette.laneText);
     const QFontMetrics titleMetrics(titleFont);
     p.drawText(QRect(10, gridBottom + 10, kKeyWidth - 16, 18), Qt::AlignLeft | Qt::AlignVCenter,
                titleMetrics.elidedText(modeLabel, Qt::ElideRight, kKeyWidth - 16));
@@ -95,17 +116,43 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
     subFont.setBold(false);
     subFont.setPointSizeF(std::max(7.0, subFont.pointSizeF() * 0.88));
     p.setFont(subFont);
-    p.setPen(QColor(112, 122, 136));
+    p.setPen(mix(m_palette.laneText, m_palette.panel, 0.6));
     const QFontMetrics subMetrics(subFont);
     p.drawText(QRect(10, gridBottom + 30, kKeyWidth - 16, 16), Qt::AlignLeft | Qt::AlignVCenter,
                subMetrics.elidedText(rangeLabel, Qt::ElideRight, kKeyWidth - 16));
     p.restore();
 }
 
+QColor PianoRollWidget::noteBaseColor(const core::Note& note, bool selected) const {
+    // UTAU: COLOR_NOTE_NOR / _SEL / _TOP (first of the selection), and the R* keys for rests.
+    // A layer with its own color keeps it for unselected notes.
+    const bool rest = note.lyric == "R" || note.lyric == "r";
+    const bool top = selected && note.id == m_selectedNoteId && m_selectedIds.size() > 1;
+    if (selected) {
+        if (rest) return top ? m_palette.restTop : m_palette.restSel;
+        return top ? m_palette.noteTop : m_palette.noteSel;
+    }
+    if (rest) return m_palette.rest;
+    const bool customLayer = m_activeTrackColor.isValid() && m_activeTrackColor != QColor(0x00, 0xA5, 0xE1);
+    return customLayer ? m_activeTrackColor : m_palette.note;
+}
+
+bool PianoRollWidget::isSounding(const core::Note& note) const {
+    return m_playbackActive && note.lyric != "R" && note.lyric != "r" &&
+           m_playheadTick >= note.startTick && m_playheadTick < note.startTick + note.lengthTicks;
+}
+
+QColor PianoRollWidget::noteTextColor(const core::Note& note, bool selected) const {
+    if (isSounding(note)) return palette().color(QPalette::HighlightedText);
+    if (!selected) return m_palette.noteText;
+    const bool top = note.id == m_selectedNoteId && m_selectedIds.size() > 1;
+    return top ? m_palette.noteTextTop : m_palette.noteTextSel;
+}
+
 void PianoRollWidget::drawRuler(QPainter& p, const QRect& area) {
     p.save();
     p.setClipRect(area);
-    p.fillRect(area, QColor(246, 248, 250));
+    p.fillRect(area, m_palette.rulerBack);
 
     const int startTick = std::max(0, xToTick(area.left()));
     const int endTick = xToTick(area.right()) + core::kTicksPerBeat;
@@ -120,22 +167,22 @@ void PianoRollWidget::drawRuler(QPainter& p, const QRect& area) {
         const int beatIdx = tick / core::kTicksPerBeat;
         const bool isBar = (beatIdx % 4) == 0;
 
-        p.setPen(isBar ? QColor(220, 60, 195) : QColor(175, 195, 225));
+        p.setPen(hair(isBar ? m_palette.barLine : m_palette.beatLine));
         p.drawLine(x, isBar ? 0 : area.height() / 2, x, area.bottom());
 
         if (isBar) {
-            p.setPen(QColor(35, 40, 50));
+            p.setPen(m_palette.text);
             p.drawText(x + 4, 1, 48, 12, Qt::AlignVCenter | Qt::AlignLeft,
                        QString::number(beatIdx / 4));
             if (beatIdx == 0) {
-                p.setPen(QColor(40, 85, 190));
+                p.setPen(m_palette.tempoInitial);
                 p.drawText(x + 4, 11, 64, 12, Qt::AlignVCenter | Qt::AlignLeft,
                            QString::number(m_tempo, 'f', 2));
             }
         }
     }
 
-    p.setPen(QColor(150, 160, 175));
+    p.setPen(hair(mix(m_palette.text, m_palette.rulerBack, 0.35)));
     p.drawLine(area.left(), area.bottom(), area.right(), area.bottom());
     p.restore();
 }
@@ -154,17 +201,17 @@ void PianoRollWidget::drawKeyboard(QPainter& p, const QRect& area) {
 
         const bool black = isBlackKey(note);
         const QRect keyRect(0, y, kKeyWidth - 1, m_rowHeight);
-        p.fillRect(keyRect, black ? QColor(68, 74, 82) : QColor(248, 249, 251));
-        p.setPen(QColor(175, 182, 190));
+        p.fillRect(keyRect, black ? m_palette.blackKey : m_palette.whiteKey);
+        p.setPen(hair(stronger(m_palette.rowDivider, m_palette.dark)));
         p.drawLine(0, y + m_rowHeight - 1, kKeyWidth - 1, y + m_rowHeight - 1);
 
         if ((note % 12) == 0) {
-            p.setPen(QColor(45, 55, 68));
+            p.setPen(m_palette.text);
             p.drawText(keyRect.adjusted(4, 0, -6, 0), Qt::AlignVCenter | Qt::AlignRight, noteName(note));
         }
     }
 
-    p.setPen(QColor(135, 145, 158));
+    p.setPen(hair(mix(m_palette.text, m_palette.whiteKey, 0.4)));
     p.drawLine(kKeyWidth - 1, area.top(), kKeyWidth - 1, area.bottom());
     p.restore();
 }
@@ -177,10 +224,10 @@ void PianoRollWidget::drawGrid(QPainter& p, const QRect& area) {
         const int y = noteToY(note);
         if (y + m_rowHeight < area.top() || y > area.bottom()) continue;
 
-        const QColor bg = isBlackKey(note) ? QColor(232, 236, 241) : QColor(248, 250, 252);
+        const QColor bg = isBlackKey(note) ? m_palette.rowBlack : m_palette.rowWhite;
         p.fillRect(area.left(), y, area.width(), m_rowHeight, bg);
 
-        p.setPen((note % 12) == 0 ? QColor(186, 196, 208) : QColor(220, 226, 232));
+        p.setPen(hair((note % 12) == 0 ? stronger(m_palette.rowDivider, m_palette.dark) : m_palette.rowDivider));
         p.drawLine(area.left(), y + m_rowHeight - 1, area.right(), y + m_rowHeight - 1);
     }
 
@@ -197,11 +244,11 @@ void PianoRollWidget::drawGrid(QPainter& p, const QRect& area) {
         const bool isBeat = (tick % core::kTicksPerBeat) == 0;
 
         if (isBar) {
-            p.setPen(QColor(225, 65, 200)); // Iconic UTAU magenta bar lines
+            p.setPen(hair(m_palette.barLine));  // COLOR_SEPA1 (classic UTAU magenta)
         } else if (isBeat) {
-            p.setPen(QColor(168, 190, 226)); // Light blue beat lines
+            p.setPen(hair(m_palette.beatLine)); // COLOR_SEPA2
         } else {
-            p.setPen(QColor(228, 232, 238));
+            p.setPen(hair(m_palette.rowDivider));
         }
         p.drawLine(x, area.top(), x, area.bottom());
     }
@@ -231,7 +278,7 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
             const QRect r = noteRect(gn);
             if (!r.intersects(area)) continue;
             p.setBrush(gFill);
-            p.setPen(QPen(gBorder, 1.0, Qt::DashLine));
+            p.setPen(hair(gBorder, Qt::DashLine));
             p.drawRect(r.adjusted(0, 0, -1, -1));
         }
     }
@@ -241,26 +288,25 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
     p.setFont(f);
 
     const double activeOp = std::clamp(m_activeTrackOpacity, 0.1, 1.0);
-    const QColor activeBase = m_activeTrackColor.isValid() ? m_activeTrackColor : QColor(0, 165, 225);
-
     for (const auto& note : m_notes) {
         const QRect r = noteRect(note);
         if (!r.intersects(area)) continue;
 
         const bool selected = (m_selectedIds.count(note.id) > 0 || note.id == m_selectedNoteId);
+        const bool sounding = isSounding(note);
+        const QColor base = sounding ? palette().color(QPalette::Highlight) : noteBaseColor(note, selected);
         // Classic UTAU look: crisp outline with translucent fill + sloped envelope edges
-        QColor fill = selected ? QColor(255, 210, 242) : activeBase.lighter(165);
-        fill.setAlpha(static_cast<int>(std::round((selected ? 140.0 : 120.0) * activeOp)));
-        QColor border = selected ? QColor(225, 30, 175) : activeBase;
+        QColor fill = mix(base, m_palette.rowWhite, sounding ? 0.7 : selected ? 0.35 : 0.42);
+        fill.setAlpha(static_cast<int>(std::round((sounding ? 245.0 : selected ? 210.0 : 190.0) * activeOp)));
+        QColor border = base;
         border.setAlpha(static_cast<int>(std::round(255.0 * (selected ? std::max(0.45, activeOp) : activeOp))));
         if (m_solidNotes) {
-            fill = selected ? QColor(236, 96, 200) : activeBase.lighter(115);
-            fill.setAlpha(255);
-            border = selected ? QColor(160, 20, 120) : activeBase.darker(140);
+            fill = base;
+            border = m_palette.dark ? base.lighter(140) : base.darker(140);
         }
 
         p.setBrush(fill);
-        p.setPen(QPen(border, 1.0));
+        p.setPen(hair(border));
         p.drawRect(r.adjusted(0, 0, -1, -1));
 
         // Draw classic UTAU volume envelope curve inside the note
@@ -277,9 +323,10 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
                 const double y = r.bottom() - std::clamp(pt.value, 0.0, 1.0) * (r.height() - 2) - 1.0;
                 envPoly.append(QPointF(x, y));
             }
-            QColor envCol(50, 75, 100, static_cast<int>(std::round(135.0 * activeOp)));
+            QColor envCol = noteTextColor(note, selected);
+            envCol.setAlpha(static_cast<int>(std::round(135.0 * activeOp)));
             p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(envCol, 1.0));
+            p.setPen(hair(envCol));
             p.drawPolyline(envPoly);
         }
     }
@@ -305,7 +352,7 @@ void PianoRollWidget::drawNoteLabels(QPainter& p, const QRect& area) {
 
         // Intensity number above note (classic UTAU)
         p.setFont(smallFont);
-        p.setPen(selected ? QColor(200, 30, 150) : QColor(0, 135, 195));
+        p.setPen(noteBaseColor(note, selected));
         p.drawText(r.left(), r.top() - 12, 36, 12, Qt::AlignLeft | Qt::AlignBottom,
                    QString::number(note.intensity));
 
@@ -331,9 +378,13 @@ void PianoRollWidget::drawNoteLabels(QPainter& p, const QRect& area) {
         }
         const QRect textRect(textLeft, r.top(), std::max(8, r.right() - 4 - textLeft), r.height());
         const QString lyricStr = QString::fromStdString(note.lyric);
-        p.setPen(QColor(248, 252, 255, 220));
-        p.drawText(textRect.translated(1, 1), Qt::AlignVCenter | Qt::AlignLeft, lyricStr);
-        p.setPen(QColor(15, 25, 40));
+        if (!isSounding(note)) { // the accent fill uses its own text color, no shadow
+            QColor shadow = m_palette.rowWhite;
+            shadow.setAlpha(220);
+            p.setPen(shadow);
+            p.drawText(textRect.translated(1, 1), Qt::AlignVCenter | Qt::AlignLeft, lyricStr);
+        }
+        p.setPen(noteTextColor(note, selected));
         p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, lyricStr);
     }
 
@@ -358,7 +409,6 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
     p.save();
     p.setClipRect(area);
     p.setRenderHint(QPainter::Antialiasing, true);
-    const QColor pitchColor(215, 65, 45); // UTAU classic red pitch line
 
     const double secPerBeat = 60.0 / std::max(20.0, m_tempo);
     const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
@@ -367,20 +417,20 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
         const auto& note = sorted[idx];
         if (note.lyric == "R" || note.lyric == "r") continue;
 
-        // Draw the whole span the curve occupies (pre-note portamento, points past the note end),
-        // not just the note body, so nothing the synth renders is hidden.
+        // Draw the span where this note owns the pitch: from its takeover (before the note start)
+        // to the next note's, where that note's curve goes on from the same point.
         double minMs = 0.0;
         double maxMs = 0.0;
-        core::pitchCurveExtentMs(sorted, idx, m_tempo, m_mode2, minMs, maxMs);
+        core::pitchSpanMs(sorted, idx, m_tempo, m_mode2, minMs, maxMs);
         auto xAtMs = [&](double ms) {
-            return tickToX(static_cast<int>(std::lround(note.startTick + ms / msPerTick)));
+            return tickToXF(note.startTick + ms / msPerTick);
         };
-        const int xStart = xAtMs(minMs);
-        const int xEnd = xAtMs(maxMs);
+        const double xStart = xAtMs(minMs);
+        const double xEnd = xAtMs(maxMs);
         if (xEnd < area.left() || xStart > area.right()) continue;
 
-        const int clampedStart = std::max(area.left(), xStart);
-        const int clampedEnd = std::min(area.right(), xEnd);
+        const double clampedStart = std::max<double>(area.left(), xStart);
+        const double clampedEnd = std::min<double>(area.right(), xEnd);
         if (clampedEnd <= clampedStart) continue;
 
         // Same curve the synth renders: bends and portamento plus the note's own vibrato.
@@ -388,37 +438,32 @@ void PianoRollWidget::drawPitchCurves(QPainter& p, const QRect& area) {
             return core::evaluatePitchAtTime(sorted, idx, timeSec, m_tempo, m_mode2) +
                    core::vibratoCentsAtTime(note, timeSec, m_tempo) / 100.0;
         };
-        QPainterPath path;
-        bool first = true;
-        for (int x = clampedStart; x <= clampedEnd; x += 3) {
-            const int tick = xToTick(x);
-            const double timeSec = (static_cast<double>(tick) / core::kTicksPerBeat) * secPerBeat;
-            const double pitch = pitchAt(timeSec);
-            const int y = pitchToY(pitch);
-            if (first) {
-                path.moveTo(x, y);
-                first = false;
-            } else {
-                path.lineTo(x, y);
-            }
-        }
-        if ((clampedEnd - clampedStart) % 3 != 0) {
-            const int tick = xToTick(clampedEnd);
-            const double timeSec = (static_cast<double>(tick) / core::kTicksPerBeat) * secPerBeat;
-            path.lineTo(clampedEnd, pitchToY(pitchAt(timeSec)));
-        }
+        // One sample per device pixel with fractional coordinates: rounding to whole ticks and
+        // pixels every 3 px drew steep bends as visible stairs.
+        const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
+        const double step = 1.0 / std::max(1.0, devicePixelRatioF());
+        auto pointAt = [&](double x) {
+            const double tick = (x - kKeyWidth + m_scrollX) / pxPerTick;
+            const double timeSec = (tick / core::kTicksPerBeat) * secPerBeat;
+            return QPointF(x, pitchToYF(pitchAt(timeSec)));
+        };
+        QPainterPath path(pointAt(clampedStart));
+        for (double x = clampedStart + step; x < clampedEnd; x += step) path.lineTo(pointAt(x));
+        path.lineTo(pointAt(clampedEnd));
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(pitchColor, 1.8));
+        const bool noteSelected = m_selectedIds.count(note.id) > 0 || note.id == m_selectedNoteId;
+        p.setPen(QPen(noteSelected ? m_palette.pitchSel : m_palette.pitch, noteSelected ? 1.4 : 1.1,
+                      Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); // COLOR_PTCH_*
         p.drawPath(path);
 
         // Draw Mode2 draggable control points
         if (m_mode2 && !note.pitchPoints.empty()) {
             const double noteStartMs = note.startTick * msPerTick;
             auto drawDot = [&](int tick, double pitchVal, bool isStart) {
-                const QPoint c(tickToX(tick), pitchToY(pitchVal));
+                const QPointF c(tickToX(tick), pitchToYF(pitchVal));
                 p.setBrush(isStart ? QColor(255, 236, 160) : QColor(255, 255, 255));
                 p.setPen(QPen(QColor(190, 90, 60), 1.0));
-                p.drawEllipse(c, 3, 3);
+                p.drawEllipse(c, 3.0, 3.0);
             };
 
             const int pbsTick = static_cast<int>(std::round((noteStartMs + note.pbsTimeMs) / msPerTick));
@@ -521,37 +566,44 @@ void PianoRollWidget::drawPitchBendLane(QPainter& p, const QRect& area) {
     const int midY = area.top() + area.height() / 2;
     const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
     p.setRenderHint(QPainter::Antialiasing, true);
-    for (const auto& note : m_notes) {
-        if (note.pitchBend.empty()) continue;
-        const int x1 = tickToX(note.startTick);
-        const int x2 = tickToX(note.startTick + note.lengthTicks);
-        if (x2 < area.left() || x1 > area.right()) continue;
 
-        // Sub-pixel coordinates: rounding each 5 ms sample to whole ticks/pixels makes steps.
-        const double pxPerTick = m_pixelsPerBeat / static_cast<double>(core::kTicksPerBeat);
-        QPainterPath pbPath;
-        bool first = true;
-        double lastX = 0.0;
-        for (size_t i = 0; i < note.pitchBend.size(); ++i) {
-            const double tickOffset = (static_cast<double>(i) * 5.0 + note.pbStartMs) / msPerTick;
-            const double x = tickToX(note.startTick) + tickOffset * pxPerTick;
-            const double norm = std::clamp(note.pitchBend[i] / 1200.0, -1.0, 1.0);
-            const double y = midY - norm * (area.height() * 0.44);
-            if (first) {
-                pbPath.moveTo(x, y);
-                first = false;
-            } else {
-                pbPath.lineTo(x, y);
-            }
-            lastX = x;
+    std::vector<core::Note> sorted = m_notes;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const core::Note& a, const core::Note& b) {
+        return a.startTick < b.startTick;
+    });
+    for (size_t idx = 0; idx < sorted.size(); ++idx) {
+        const core::Note& note = sorted[idx];
+        if (note.lyric == "R" || note.lyric == "r") continue;
+        double minMs = 0.0, maxMs = 0.0;
+        core::pitchSpanMs(sorted, idx, m_tempo, m_mode2, minMs, maxMs);
+        auto bendAt = [&](double ms) { return core::effectiveBendCents(sorted, idx, ms, m_tempo, m_mode2); };
+        // Nothing to show on a note without a bend, unless the previous one's carries into it.
+        const bool carried = std::abs(bendAt(minMs)) > 0.05;
+        if (note.pitchBend.empty() && !carried) continue;
+        double from = minMs, to = maxMs;
+        if (!carried) from = std::max(from, note.pbStartMs);
+        if (!note.pitchBend.empty()) {
+            to = std::min(to, std::max(note.pbStartMs + 5.0 * static_cast<double>(note.pitchBend.size() - 1),
+                                       carried ? minMs + 200.0 : from));
+        } else {
+            to = std::min(to, minMs + 200.0); // the longest a carried bend lasts
         }
-        if (!first) {
-            QPainterPath fillPath = pbPath;
-            fillPath.lineTo(lastX, midY);
-            fillPath.lineTo(tickToX(note.startTick + static_cast<int>(note.pbStartMs / msPerTick)), midY);
-            fillPath.closeSubpath();
-            p.fillPath(fillPath, QColor(215, 65, 45, 34));
-        }
+        auto xAt = [&](double ms) { return tickToXF(note.startTick + ms / msPerTick); };
+        if (to <= from || xAt(to) < area.left() || xAt(from) > area.right()) continue;
+
+        auto pointAt = [&](double ms) {
+            const double norm = std::clamp(bendAt(ms) / 1200.0, -1.0, 1.0);
+            return QPointF(xAt(ms), midY - norm * (area.height() * 0.44));
+        };
+        QPainterPath pbPath(pointAt(from));
+        for (double ms = from + 5.0; ms < to; ms += 5.0) pbPath.lineTo(pointAt(ms));
+        pbPath.lineTo(pointAt(to));
+
+        QPainterPath fillPath = pbPath;
+        fillPath.lineTo(xAt(to), midY);
+        fillPath.lineTo(xAt(from), midY);
+        fillPath.closeSubpath();
+        p.fillPath(fillPath, QColor(215, 65, 45, 34));
         p.setPen(QPen(QColor(215, 65, 45), 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.drawPath(pbPath);
     }
@@ -679,19 +731,19 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
     p.save();
     p.setClipRect(area);
     QLinearGradient laneBg(area.topLeft(), area.bottomLeft());
-    laneBg.setColorAt(0.0, QColor(246, 248, 251));
-    laneBg.setColorAt(1.0, QColor(234, 238, 243));
+    laneBg.setColorAt(0.0, m_palette.laneBack);
+    laneBg.setColorAt(1.0, m_palette.dark ? m_palette.laneBack.darker(110) : m_palette.laneBack.darker(104));
     p.fillRect(area, laneBg);
 
     const int midY = area.top() + area.height() / 2;
     // Quarter gridlines (dotted) and a solid baseline, so values can be read against them.
-    p.setPen(QPen(QColor(208, 215, 224), 1, Qt::DotLine));
+    p.setPen(hair(m_palette.laneLine, Qt::DotLine));
     for (int q = 1; q <= 3; ++q) {
         if (q == 2) continue;
         const int y = area.top() + area.height() * q / 4;
         p.drawLine(area.left(), y, area.right(), y);
     }
-    p.setPen(QPen(QColor(178, 188, 200), 1));
+    p.setPen(hair(stronger(m_palette.laneLine, m_palette.dark)));
     p.drawLine(area.left(), midY, area.right(), midY);
 
     if (m_paramMode == ParamMode::Envelope) {
@@ -705,7 +757,7 @@ void PianoRollWidget::drawParamLane(QPainter& p, const QRect& area) {
     } else {
         drawAutomationLane(p, area);
     }
-    p.setPen(QColor(145, 155, 168));
+    p.setPen(mix(m_palette.laneText, m_palette.laneBack, 0.35));
     p.drawLine(area.left(), area.top(), area.right(), area.top());
     p.restore();
 }
@@ -714,7 +766,7 @@ void PianoRollWidget::drawPlayhead(QPainter& p, const QRect& gridArea, const QRe
     const int x = tickToX(m_playheadTick);
     if (x < gridArea.left() || x > gridArea.right()) return;
 
-    p.setPen(QPen(QColor(218, 56, 56), 2));
+    p.setPen(QPen(QColor(218, 56, 56), 1.0));
     p.drawLine(x, rulerArea.top(), x, gridArea.bottom());
 }
 

@@ -8,6 +8,8 @@
 #include "ui/SettingsDialog.hpp"
 
 #include <QMainWindow>
+
+#include <memory>
 #include <atomic>
 #include <thread>
 #include <vector>
@@ -29,7 +31,17 @@ class QTabWidget;
 class QTimer;
 class RenderProgressOverlay;
 
+namespace utau::core {
+class OnnxModel;
+}
+
+namespace utau::core::autopitch {
+struct Curve;
+}
+
 namespace utau::ui {
+
+class FeatureManager;
 
 class OtoEditorWidget;
 class PianoRollWidget;
@@ -44,6 +56,7 @@ public:
 protected:
     void closeEvent(QCloseEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private slots:
     void onNewProject();
@@ -121,6 +134,12 @@ private:
     void refreshCrossfades();
     void showVoicebankProfile();
     void refreshPluginsMenu();
+    void buildFeaturesMenu();
+    void refreshFeaturesMenu();
+    void runHarmonyGenerator();
+    void runAutoPitch();
+    /// Lets the user shape the predicted curve, previewing it on the piano roll, and applies it.
+    void refineAutoPitch(const core::autopitch::Curve& curve, double tempo);
     void runUtauPlugin(const core::UtauPluginInfo& plugin);
     void openPrefixMapDialog();
     void stopRenderThread();
@@ -142,6 +161,11 @@ private:
 
     QMenu* m_recentMenu = nullptr;
     QMenu* m_pluginsMenu = nullptr;
+    FeatureManager* m_features = nullptr;
+    QMenu* m_featuresMenu = nullptr;
+    /// AutoPitch model, loaded on first use (by the worker thread) and kept for later runs.
+    std::shared_ptr<std::unique_ptr<core::OnnxModel>> m_autoPitchModel;
+    bool m_autoPitchRunning = false;
     QTabWidget* m_tabs = nullptr;
     PianoRollWidget* m_pianoRoll = nullptr;
     OtoEditorWidget* m_otoEditor = nullptr;

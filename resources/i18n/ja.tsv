@@ -1,0 +1,440 @@
+# UTAU-RT UI translation: English<TAB>ja
+Theme:	テーマ:
+Duplicate	複製
+Rename...	名前を変更...
+Delete	削除
+Dark interface	ダークインターフェース
+Import themes...	テーマを読み込む...
+Export themes...	テーマを書き出す...
+Import setting.ini...	setting.ini を読み込む...
+Apply to setting.ini...	setting.ini に適用...
+UTAU Colours / utaucolors theme list	UTAU Colours / utaucolors のテーマリスト
+Writes the colors to a UTAU setting.ini (keeps a .bak)	UTAU の setting.ini に色を書き込みます（.bak を残します）
+Rename Theme	テーマ名の変更
+New theme name:	新しいテーマ名:
+Theme names cannot contain [ or ].	テーマ名に [ と ] は使えません。
+Delete Theme	テーマを削除
+Delete the theme "%1"?	テーマ「%1」を削除しますか？
+Import Theme List	テーマリストの読み込み
+Theme list (*.ini);;All files (*)	テーマリスト (*.ini);;すべてのファイル (*)
+Could not read the file (missing or too large).	ファイルを読み込めませんでした（存在しないか大きすぎます）。
+No themes found in this file.	このファイルにテーマがありません。
+Imported %1 theme(s).	%1 個のテーマを読み込みました。
+Export Theme List	テーマリストの書き出し
+Theme list (*.ini)	テーマリスト (*.ini)
+Could not write the file.	ファイルを書き込めませんでした。
+Import from UTAU setting.ini	UTAU の setting.ini から読み込む
+setting.ini (*.ini);;All files (*)	setting.ini (*.ini);;すべてのファイル (*)
+Import from setting.ini	setting.ini から読み込む
+This setting.ini has no COLOR_ entries.	この setting.ini に COLOR_ 項目がありません。
+Apply Theme to UTAU setting.ini	テーマを UTAU の setting.ini に適用
+Apply to setting.ini	setting.ini に適用
+Theme "%1" written to %2.\nThe previous file was kept as %2.bak.	テーマ「%1」を %2 に書き込みました。\n元のファイルは %2.bak として残しました。
+Piano roll	ピアノロール
+Lanes	レーン
+Ready. Engine: %1 | Press F1 for shortcuts.	準備完了。エンジン: %1 | F1 でショートカット一覧
+Auto crossfade (ACPT) applied to %1 transition(s).	自動クロスフェード (ACPT) を %1 箇所に適用しました。
+Envelopes reset to default.	エンベロープを初期値に戻しました。
+Settings saved. Resampler: %1 | Wavtool: %2	設定を保存しました。リサンプラー: %1 | wavtool: %2
+No notes to play.	再生するノートがありません。
+Audio Error	オーディオエラー
+Failed to initialize audio device (PulseAudio/PipeWire/ALSA).	オーディオデバイスを初期化できませんでした (PulseAudio/PipeWire/ALSA)。
+Playing (%1)...	再生中 (%1)...
+Paused at %1:%2	%1:%2 で一時停止
+Stopped.	停止しました。
+Pan: L%1	パン: L%1
+Pan: R%1	パン: R%1
+Pan: Center	パン: センター
+Volume: %1%	音量: %1%
+Opacity: %1%	不透明度: %1%
+Choose Color...	色を選ぶ...
+Reset Volume & Pan	音量とパンをリセット
+Choose Layer Color	レイヤーの色
+Rename Layer	レイヤー名の変更
+Layer Name:	レイヤー名:
+Layers (Multitrack)	レイヤー（マルチトラック）
+Add Arrangement Layer	レイヤーを追加
+Delete Active Layer	選択中のレイヤーを削除
+Toggle Mute	ミュート
+Toggle Solo	ソロ
+Ghost	ゴースト
+Toggle Ghost Visibility in Background	背景にゴースト表示
+(No plugins found in plugins/)	（plugins/ にプラグインがありません）
+Open User Plugins Folder	ユーザープラグインフォルダを開く
+Reload Plugins	プラグインを再読み込み
+No notes for plugin.	プラグインに渡すノートがありません。
+Run plugin	プラグインを実行
+Plugin cancelled.	プラグインを中止しました。
+Plugin Error	プラグインエラー
+Could not create a private temporary folder.	専用の一時フォルダを作成できませんでした。
+Plugin Execution Error	プラグインの実行エラー
+Plugin Output Error	プラグインの出力エラー
+Plugin '%1' applied.	プラグイン「%1」を適用しました。
+(No recent projects)	（最近のプロジェクトはありません）
+Clear Recent Projects	最近のプロジェクトを消去
+Unsaved Changes	未保存の変更
+The current project has unsaved changes. Save before continuing?	このプロジェクトには未保存の変更があります。続ける前に保存しますか？
+New project created.	新規プロジェクトを作成しました。
+Open .ust File	.ust ファイルを開く
+UTAU Sequence (*.ust);;All Files (*)	UTAU シーケンス (*.ust);;すべてのファイル (*)
+Import OpenUtau Project	OpenUtau プロジェクトの読み込み
+OpenUtau Project (*.ustx);;All Files (*)	OpenUtau プロジェクト (*.ustx);;すべてのファイル (*)
+Import Failed	読み込みに失敗しました
+Imported with notes	読み込み完了（注意あり）
+Some features were not imported:\n\n- 	一部の機能は読み込まれませんでした:\n\n- 
+Imported %1	%1 を読み込みました
+File Not Found	ファイルが見つかりません
+Could not find '%1'.	「%1」が見つかりません。
+Loaded %1 (%2 notes, %3 layers)	%1 を読み込みました（ノート %2 個、レイヤー %3 個）
+Recovery copy saved: %1	復元用コピーを保存しました: %1
+Save .ust File	.ust ファイルを保存
+UTAU Sequence (*.ust)	UTAU シーケンス (*.ust)
+Project saved to %1	プロジェクトを %1 に保存しました
+Save Error	保存エラー
+Could not write the .ust file.	.ust ファイルを書き込めませんでした。
+Export WAV	WAV を書き出す
+WAV Audio (*.wav)	WAV オーディオ (*.wav)
+Exporting WAV...	WAV を書き出し中...
+Audio exported to %1	%1 に書き出しました
+WAV Export Error	WAV 書き出しエラー
+Undo.	元に戻しました。
+Redo.	やり直しました。
+Cache cleared (%1 MB freed). Notes will be re-analyzed on the next render.	キャッシュを消去しました（%1 MB 解放）。次のレンダリングで再解析します。
+&File	ファイル(&F)
+&New Project	新規プロジェクト(&N)
+&Open .ust...	.ust を開く(&O)...
+Import .&ustx (OpenUtau)...	.ustx を読み込む (OpenUtau)(&U)...
+&Recent Projects	最近のプロジェクト(&R)
+&Save .ust	.ust を保存(&S)
+Save .ust &As...	名前を付けて .ust を保存(&A)...
+&Export WAV...	WAV を書き出す(&E)...
+Load &oto.ini...	oto.ini を読み込む(&O)...
+Load &Voicebank Folder...	音源フォルダを読み込む(&V)...
+E&xit	終了(&X)
+&Edit	編集(&E)
+&Undo	元に戻す(&U)
+&Redo	やり直し(&R)
+Select &All	すべて選択(&A)
+&Copy	コピー(&C)
+Cu&t	切り取り(&T)
+&Paste	貼り付け(&P)
+&Duplicate	複製(&D)
+&Delete Selected	選択を削除(&D)
+&View	表示(&V)
+Zoom In	拡大
+Zoom Out	縮小
+Follow Playhead	再生位置に追従
+Follow playhead: on	再生位置に追従: オン
+Follow playhead: off	再生位置に追従: オフ
+Continuous Scroll	連続スクロール
+Off: scroll a page at a time	オフ: 1ページずつスクロール
+&Tools	ツール(&T)
+&Settings...	設定(&S)...
+Auto Crossfade (&ACPT)	自動クロスフェード (&ACPT)
+Reset Envelopes	エンベロープをリセット
+Auto &Vibrato (Selected)	自動ビブラート（選択ノート）(&V)
+Auto vibrato applied to selected notes.	選択ノートに自動ビブラートを適用しました。
+Auto &VCV (Romaji / Hiragana)	自動 VCV（ローマ字／ひらがな）(&V)
+Auto VCV enabled.	自動 VCV: オン
+Auto VCV disabled (exact alias mode).	自動 VCV: オフ（エイリアスそのまま）
+&Prefix Map...	prefix.map(&P)...
+Clear Cache	キャッシュを消去
+Clear &Cache (%1 MB)	キャッシュを消去 (%1 MB)(&C)
+&Plugins	プラグイン(&P)
+&Help	ヘルプ(&H)
+Keyboard &Shortcuts	キーボードショートカット(&S)
+Keyboard Shortcuts - UTAU-RT	キーボードショートカット - UTAU-RT
+About UTAU-RT	UTAU-RT について
+Click to view Voicebank Profile (character.txt / readme.txt)	クリックで音源プロフィールを表示（character.txt / readme.txt）
+Tempo:	テンポ:
+Quantize:	クオンタイズ:
+Length:	長さ:
+Arrow	矢印
+Pencil (Note)	鉛筆（ノート）
+Pencil (Pitch)	鉛筆（ピッチ）
++Nodes	+ノード
+Clear	クリア
+Settings...	設定...
+Render	レンダリング
+Lyric:	歌詞:
+Flags:	フラグ:
+Link	リンク
+Link envelopes: the end of a note and the start of the next move together,\nforming one continuous crossfade (also applied when dragging a crossfade)	エンベロープをリンク: ノートの終わりと次のノートの始まりが一緒に動き、\n1つのクロスフェードになります（クロスフェードのドラッグにも適用）
+Envelope link: on	エンベロープのリンク: オン
+Envelope link: off	エンベロープのリンク: オフ
+RESET	リセット
+Note Properties	ノートのプロパティ
+Note:	音高:
+Len:	長さ:
+Int:	強さ:
+Vel:	子音速度:
+Mod:	モジュレーション:
+Port:	ポルタメント:
+Vib:	ビブラート:
+Depth:	深さ:
+Period:	周期:
+Fade in:	フェードイン:
+Fade out:	フェードアウト:
+Phase:	位相:
+Offset:	オフセット:
+Vol link:	音量リンク:
+Voicebank (oto.ini)	音源 (oto.ini)
+Rescan singers folder	音源フォルダを再読み込み
+Lane:	レーン:
+Intensity	強さ
+Velocity	子音速度
+Modulation	モジュレーション
+Envelope	エンベロープ
+PitchBend	ピッチベンド
+Crossfade	クロスフェード
+Piano Roll	ピアノロール
+Oto Editor	原音設定
+Load oto.ini	oto.ini を読み込む
+oto.ini (oto.ini);;INI (*.ini);;All Files (*)	oto.ini (oto.ini);;INI (*.ini);;すべてのファイル (*)
+Loaded %1 oto.ini entries	oto.ini の項目を %1 個読み込みました
+Select Voicebank Folder	音源フォルダを選択
+(Select Singer)	（音源を選択）
+Voicebank '%1' loaded (%2 entries)	音源「%1」を読み込みました（%2 項目）
+Saved oto.ini and applied changes to voicebank and Piano Roll.	oto.ini を保存し、音源とピアノロールに反映しました。
+Could not write one or more oto.ini files.	oto.ini を書き込めないファイルがありました。
+Prefix map saved and applied.	prefix.map を保存して適用しました。
+%1 ms  |  Q:Offset  W:Consonant  E:Overlap  R:Preutterance  T:Cutoff  |  Space:Audition	%1 ms  |  Q:左ブランク  W:固定範囲  E:オーバーラップ  R:先行発声  T:右ブランク  |  Space:試聴
+No entry selected (hover waveform and use Q/W/E/R/T or drag markers)	項目が選択されていません（波形の上で Q/W/E/R/T を押すか、マーカーをドラッグ）
+Alias:	エイリアス:
+Offset (Q - blue):	左ブランク (Q・青):
+Consonant (W - pink):	固定範囲 (W・ピンク):
+Overlap (E - green):	オーバーラップ (E・緑):
+Preutterance (R - red):	先行発声 (R・赤):
+Cutoff (T - blue right):	右ブランク (T・右の青):
+▶ Audition Slice (Space)	▶ 区間を試聴 (Space)
+Save oto.ini	oto.ini を保存
+WAV: %1  |  Alias: %2  (hover waveform: Q=Offset, W=Consonant, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)	WAV: %1  |  エイリアス: %2  （波形の上で: Q=左ブランク, W=固定範囲, E=オーバーラップ, R=先行発声, T=右ブランク, Ctrl+スクロール=ズーム）
+Reset Crossfade to oto.ini	クロスフェードを oto.ini の値に戻す
+Hard Cut (5 ms)	ハードカット (5 ms)
+Curve: S-Curve	カーブ: S字
+Curve: Linear	カーブ: 直線
+Curve: R-Curve (Ease-Out)	カーブ: R字（減速）
+Curve: J-Curve (Ease-In)	カーブ: J字（加速）
+Delete Control Point	制御点を削除
+Add Pitch Control Point Here	ここにピッチ制御点を追加
+Reset Portamento	ポルタメントをリセット
+Clear PitchBend (Mode1)	ピッチベンドを消去 (Mode1)
+volume · p1–p5	音量 · p1–p5
+Settings - UTAU-RT	設定 - UTAU-RT
+Appearance	外観
+Rendering	レンダリング
+Audio	オーディオ
+Editor	エディター
+Paths	パス
+Advanced	詳細
+System	システム
+Applies after restart.	再起動後に反映されます。
+Language:	言語:
+Engine	エンジン
+External	外部
+Browse...	参照...
+Select External Resampler	外部リサンプラーを選択
+DIO (fast)	DIO（高速）
+Harvest (accurate)	Harvest（高精度）
+Select External Wavtool	外部 wavtool を選択
+Resampler:	リサンプラー:
+Path:	パス:
+F0 method:	F0 推定:
+Wavtool:	wavtool:
+Notes	ノート
+No limit	制限なし
+Longer stretches use Tainah.	これより長い伸長は Tainah を使います。
+PSOLA stretch limit:	PSOLA の伸長上限:
+Min crossfade:	最小クロスフェード:
+Wine found: .exe tools work.	Wine あり: .exe ツールが使えます。
+Wine not found: Linux tools only.	Wine なし: Linux 用ツールのみ使えます。
+Cache	キャッシュ
+Notes (memory):	ノート（メモリ）:
+Analysis (disk):	解析（ディスク）:
+Playback	再生
+System default	システムの既定
+ (not found)	（見つかりません）
+Higher: fewer dropouts, slower start.	大きいほど途切れにくく、開始は遅くなります。
+Device:	デバイス:
+Pre-buffer:	先読み:
+Defaults	既定値
+Play notes on click	クリックでノートを試聴
+Tempo (BPM):	テンポ (BPM):
+History	履歴
+Off	オフ
+Saves a recovery copy; the project file is not changed.	復元用コピーを保存します。プロジェクトファイルは変更しません。
+Undo steps:	元に戻す回数:
+Autosave:	自動保存:
+Folders	フォルダ
+Select Singers Folder	音源フォルダを選択
+Singers:	音源:
+Voicebank Profile - %1	音源プロフィール - %1
+Author: %1	作者: %1
+Folder: %1	フォルダ: %1
+Prefix Map - %1	prefix.map - %1
+Map MIDI pitches (C7 down to C1) to alias prefixes and suffixes (prefix.map).	MIDI の音高（C7〜C1）ごとにエイリアスの接頭辞・接尾辞を設定します (prefix.map)。
+Prefix Map Error	prefix.map エラー
+Could not save prefix.map to voicebank folder.	音源フォルダに prefix.map を保存できませんでした。
+White key	白鍵
+Black key	黒鍵
+Piano roll row (white key)	ロールの色（白鍵）
+Piano roll row (black key)	ロールの色（黒鍵）
+Piano roll row divider	ロールの区切り横線
+Measure line	縦線（1小節）
+Quarter note line	縦線（1/4小節）
+Measure background	バック色
+Measure / octave text	文字色
+Note	音符
+Note (first of selection)	音符（選択トップ）
+Note (selected)	音符（選択領域）
+Note text	音符の文字
+Note text (first of selection)	音符の文字（選択トップ）
+Note text (selected)	音符の文字（選択領域）
+Rest	休符
+Rest (first of selection)	休符（選択トップ）
+Rest (selected)	休符（選択領域）
+Pitch line	ピッチカーブ
+Pitch line (selected)	ピッチカーブ（選択領域）
+Initial tempo text	テンポ表示（開始）
+Tempo change text	テンポ表示（変更）
+Window canvas	ウィンドウの背景
+Lane label panel	レーン名の欄
+Parameter lane background	レーンの背景
+Parameter lane guide lines	レーンの補助線
+Parameter lane text	レーンの文字
+Gender (g: -100..100)	ジェンダー (g: -100..100)
+Breathiness (B: 0..100)	息成分 (B: 0..100)
+Tension (T: -100..100)	テンション (T: -100..100)
+Airiness (A: 0..100)	エアー (A: 0..100)
+Warmth (W: -100..100)	暖かさ (W: -100..100)
+Formant Shift (F: -100..100)	フォルマントシフト (F: -100..100)
+Consonant Adj (C: -100..100)	子音調整 (C: -100..100)
+Attack Edge (E: -100..100)	アタック (E: -100..100)
+Nasality (N: 0..100)	鼻音 (N: 0..100)
+Singers Formant (S: -100..100)	シンガーズフォルマント (S: -100..100)
+Rhotic / R (R: 0..100)	R 音化 (R: 0..100)
+Vowel Open F1 (V: -100..100)	母音の開き F1 (V: -100..100)
+Vowel Front F2 (D: -100..100)	母音の前後 F2 (D: -100..100)
+De-Esser (s: 0..100)	ディエッサー (s: 0..100)
+Growl (G: 0..100)	グロウル (G: 0..100)
+Saturation (U: -100..100)	サチュレーション (U: -100..100)
+Humanize (J: 0..100)	ヒューマナイズ (J: 0..100)
+Adaptive Larynx (K: -100..100)	喉頭の調整 (K: -100..100)
+Pitch Offset (t: -100..100)	ピッチ補正 (t: -100..100)
+High Cut (Q: 0..99)	高域カット (Q: 0..99)
+Vib Mod Blend (M: 0..100)	ビブラート混合 (M: 0..100)
+<b>Transport & Navigation</b><br>• <b>Space</b>: Play / Stop<br>• <b>Home</b>: Move playhead to start<br>• <b>Ctrl + Scroll</b>: Horizontal zoom<br>• <b>Alt + Scroll</b>: Row height<br>• <b>Shift + Scroll</b>: Horizontal scroll<br><br><b>Tools (in Piano Roll)</b><br>• <b>1</b> or <b>V</b>: Arrow (Select / Move / Mode2 Nodes)<br>• <b>2</b> or <b>B</b>: Pencil (Draw Note)<br>• <b>3</b> or <b>P</b>: Pencil (Draw Pitch Mode1)<br>• <b>M</b>: Toggle Mode2<br>• <b>G</b> / <b>Shift+G</b>: Add Mode2 nodes / Clear pitch<br><br><b>Note Editing & Files</b><br>• <b>Double-click</b> or <b>F2</b>: Edit lyric inline<br>• <b>Up / Down</b> (<b>Shift + Up / Down</b>): Transpose ±1 semitone (±1 octave)<br>• <b>Left / Right</b> (<b>Shift + Left / Right</b>): Nudge time (±snap / ±1 beat)<br>• <b>Ctrl + Left / Right</b>: Resize note length (±snap)<br>• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected	<b>再生と移動</b><br>• <b>Space</b>: 再生 / 停止<br>• <b>Home</b>: 再生位置を先頭へ<br>• <b>Ctrl + スクロール</b>: 横方向のズーム<br>• <b>Alt + スクロール</b>: 行の高さ<br>• <b>Shift + スクロール</b>: 横スクロール<br><br><b>ツール（ピアノロール）</b><br>• <b>1</b> / <b>V</b>: 矢印（選択・移動・Mode2 ノード）<br>• <b>2</b> / <b>B</b>: 鉛筆（ノートを描く）<br>• <b>3</b> / <b>P</b>: 鉛筆（ピッチを描く Mode1）<br>• <b>M</b>: Mode2 の切り替え<br>• <b>G</b> / <b>Shift+G</b>: Mode2 ノードを追加 / ピッチを消去<br><br><b>ノート編集とファイル</b><br>• <b>ダブルクリック</b> / <b>F2</b>: 歌詞を編集<br>• <b>↑ / ↓</b>（<b>Shift + ↑ / ↓</b>）: ±1 半音（±1 オクターブ）移調<br>• <b>← / →</b>（<b>Shift + ← / →</b>）: 時間をずらす（±グリッド / ±1 拍）<br>• <b>Ctrl + ← / →</b>: ノートの長さを変更（±グリッド）<br>• <b>Ctrl+A / C / X / V / D</b>: すべて選択 / コピー / 切り取り / 貼り付け / 複製<br>• <b>Ctrl+Z / Ctrl+Y</b>: 元に戻す / やり直し<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: 保存 / 名前を付けて保存 / WAV 書き出し<br>• <b>Ctrl+,</b>: 設定 | <b>Delete</b>: 選択を削除
+<p><b>UTAU-RT 0.1.0</b></p><p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, faithful to the classic legacy UTAU workflow and interface.</p><p><b>Credits &amp; Third-Party Libraries:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>	<p><b>UTAU-RT 0.1.0</b></p><p>Linux 向けにネイティブで作られた、フリーでオープンソース (FOSS) の UTAU。従来の UTAU の操作とインターフェースを受け継いでいます。</p><p><b>クレジットと外部ライブラリ:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>
+Vibrato	ビブラート
+Layers	レイヤー
+Voicebank	音源
+Automatic (light/dark from system)	自動（システムのライト／ダーク）
+%1 harmony layer(s) added (key: %2 %3).	ハーモニーのレイヤーを%1個追加しました（キー: %2 %3）。
+%1 is still needed by %2.	%1 は %2 が使用しています。
+Allow sevenths and sus chords	7thとsusコードを使う
+Automatic (%1, %2%)	自動（%1、%2%）
+AutoPitch	AutoPitch
+AutoPitch drew the pitch of %1 note(s).	AutoPitch が %1 個のノートのピッチを描きました。
+AutoPitch is drawing the pitch curve...	AutoPitch がピッチカーブを描いています...
+Built in	内蔵
+Cancel	キャンセル
+Cannot write the download.	ダウンロードを保存できません。
+Chord change:	コードチェンジ:
+Could not finish the installation.	インストールを完了できませんでした。
+Could not remove %1.	%1 を削除できませんでした。
+Could not unpack: %1	展開できませんでした: %1
+Download	ダウンロード
+Download failed: %1	ダウンロードに失敗しました: %1
+Downloading %1...	%1 をダウンロード中...
+F&eatures	機能(&E)
+Features	機能
+Follow each note	ノートごと
+Generate	生成
+Harmonies for the selected notes, as new layers.	選択したノートのハーモニーを新しいレイヤーに作ります。
+Harmonies for the whole layer, as new layers.	レイヤー全体のハーモニーを新しいレイヤーに作ります。
+Harmony Generator	ハーモニー生成
+Harmony Generator...	ハーモニー生成...
+Install	インストール
+Install %1	%1 をインストール
+Install AutoPitch in Features first.	先に「機能」で AutoPitch をインストールしてください。
+Installed	インストール済み
+Installing %1...	%1 をインストール中...
+Keep voices from crossing	声部を交差させない
+Key:	キー:
+Leave lyrics empty	歌詞を空にする
+License: %1	ライセンス: %1
+Loose timing:	タイミングの揺れ:
+major	メジャー
+Manage Features...	機能の管理...
+minor	マイナー
+Mode:	モード:
+No download for this computer.	このコンピューター用のダウンロードはありません。
+No notes for the harmony generator.	ハーモニー生成に使うノートがありません。
+Not available for this computer	このコンピューターでは使えません
+Not installed by UTAU-RT.	UTAU-RT でインストールされたものではありません。
+On	オン
+One bar	1小節
+One beat	1拍
+Two beats	2拍
+Remove	削除
+Remove %1	%1 を削除
+Remove %1 from this computer?	%1 をこのコンピューターから削除しますか？
+same as the melody	メロディと同じ
+Style:	スタイル:
+Sustained choir pads	持続するコーラスパッド
+The download does not match the expected checksum, so it was discarded.	ダウンロードがチェックサムと一致しないため破棄しました。
+The download is larger than expected.	ダウンロードが想定より大きいです。
+The harmony generator found no notes to harmonize.	ハーモニーを付けるノートが見つかりませんでした。
+Total: %1	合計: %1
+(Turn features on in Manage Features)	（「機能の管理」で機能をオンにしてください）
+Turn off	オフにする
+Turn on	オンにする
+UTAU plugin	UTAUプラグイン
+UTAU-RT will download and install:	UTAU-RT は次をダウンロードしてインストールします:
+Voices:	声部数:
+Volume:	音量:
+Optional extras. Downloads come from each author's official page and are checked before installing.	追加機能です。ダウンロードは各作者の公式ページから行い、インストール前に検証します。
+A plugin is a program that runs on your computer with your permissions when you use it. Install only plugins you trust.	プラグインは使うときにあなたの権限で動くプログラムです。信頼できるものだけをインストールしてください。
+AutoPitch is made for Mode2: it adds to the automatic portamento between notes. Turn Mode2 on now?	AutoPitch は Mode2 用です（ノート間の自動ポルタメントに加算します）。Mode2 をオンにしますか？
+Detects the key and chords of the active layer and writes harmony voices as new layers (pop, choir or cinematic style, or sustained choir pads).	アクティブなレイヤーのキーとコードを検出し、ハーモニーを新しいレイヤーに書き出します（ポップ、合唱、シネマティック、持続コーラス）。
+A neural model draws a natural pitch curve over the notes (overshoot, preparation, droops at phrase ends). Writes the PitchBend of the selected notes.	ニューラルモデルがノートに自然なピッチカーブを描きます（オーバーシュート、準備、フレーズ末の下降）。選択したノートの PitchBend に書き込みます。
+Library that runs neural models such as AutoPitch. Installed together with the features that need it.	AutoPitch などのニューラルモデルを動かすライブラリです。必要な機能と一緒にインストールされます。
+Changes ん lyrics to the variant that fits the next note.	「ん」を次のノートに合う形に変えます。
+Windows program: needs Wine	Windows用プログラム: Wine が必要です
+Randomizes note lengths a little for a less mechanical timing.	ノートの長さを少しランダムにして機械的なタイミングを和らげます。
+Windows .NET program: needs Wine with .NET (Wine Mono)	Windows .NET プログラム: .NET 付きの Wine（Wine Mono）が必要です
+Applies the P0 flag to [C C] notes in VCCV projects.	VCCV プロジェクトの [C C] ノートに P0 フラグを付けます。
+Pop	ポップ
+Choir	合唱
+Cinematic	シネマティック
+Harmony 1	ハーモニー1
+Harmony 2	ハーモニー2
+Harmony 3	ハーモニー3
+Harmony 4	ハーモニー4
+AutoPitch...	AutoPitch...
+Adjust the curve before applying it. The piano roll shows the result as you go.	適用する前にカーブを調整できます。結果はピアノロールにすぐ表示されます。
+Whole layer	レイヤー全体
+Selected notes (%1)	選択したノート (%1)
+Apply to:	適用先:
+Subtle	控えめ
+Natural	自然
+Expressive	表情豊か
+Model original	モデルのまま
+Custom	カスタム
+Overall amount:	全体の強さ:
+Scales the whole curve.	カーブ全体を拡大・縮小します。
+Phrase start:	フレーズの始まり:
+The rise into the first note after a silence.	無音の後、最初のノートへのしゃくり上げです。
+Transitions:	ノートの変わり目:
+Dips and overshoots where one note changes to the next.	ノートが変わるときの沈み込みや行き過ぎです。
+Sustain:	持続部:
+Movement in the middle of held notes.	伸ばしている音の途中の揺れです。
+Phrase end:	フレーズの終わり:
+The fall of the last note before a silence.	無音の前、最後のノートの下がり方です。
+Smoothing:	なめらかさ:
+Rounds off fast changes.	急な変化をなめらかにします。
+Maximum deviation:	最大のずれ:
+Compresses whatever strays further than this from the note.	ノートからこれ以上離れる部分を圧縮します。
+Listen	試聴
+Stop	停止
+Apply	適用

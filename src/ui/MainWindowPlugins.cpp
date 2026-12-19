@@ -1,5 +1,6 @@
 // MainWindow: UTAU plugin menu and execution.
 #include "ui/MainWindow.hpp"
+#include "ui/Translator.hpp"
 #include "core/TempFiles.hpp"
 #include "ui/PianoRollWidget.hpp"
 
@@ -28,7 +29,7 @@ void MainWindow::refreshPluginsMenu() {
 
     const auto plugins = core::discoverUtauPlugins({appPlugins.toStdString(), userPlugins.toStdString()});
     if (plugins.empty()) {
-        QAction* emptyAct = m_pluginsMenu->addAction("(No plugins found in plugins/)");
+        QAction* emptyAct = m_pluginsMenu->addAction(T("(No plugins found in plugins/)"));
         emptyAct->setEnabled(false);
     } else {
         for (const auto& plug : plugins) {
@@ -38,28 +39,28 @@ void MainWindow::refreshPluginsMenu() {
         }
     }
     m_pluginsMenu->addSeparator();
-    m_pluginsMenu->addAction("Open User Plugins Folder", this, [userPlugins]() {
+    m_pluginsMenu->addAction(T("Open User Plugins Folder"), this, [userPlugins]() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(userPlugins));
     });
-    m_pluginsMenu->addAction("Reload Plugins", this, &MainWindow::refreshPluginsMenu);
+    m_pluginsMenu->addAction(T("Reload Plugins"), this, &MainWindow::refreshPluginsMenu);
 }
 
 void MainWindow::runUtauPlugin(const core::UtauPluginInfo& plugin) {
     auto notes = m_pianoRoll->notes();
     if (notes.empty()) {
-        statusBar()->showMessage("No notes for plugin.");
+        statusBar()->showMessage(T("No notes for plugin."));
         return;
     }
 
     // A plugin is a program that runs with this user's permissions, so ask every time.
     const QString program = QString::fromStdString(plugin.execute);
     const auto answer = QMessageBox::question(
-        this, "Run plugin",
+        this, T("Run plugin"),
         QString("Run the plugin \"%1\"?\n\nIt executes this program on your computer:\n%2")
             .arg(QString::fromStdString(plugin.name), program),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes) {
-        statusBar()->showMessage("Plugin cancelled.");
+        statusBar()->showMessage(T("Plugin cancelled."));
         return;
     }
 
@@ -92,7 +93,7 @@ void MainWindow::runUtauPlugin(const core::UtauPluginInfo& plugin) {
     std::error_code ec;
     std::filesystem::create_directories(cacheDir, ec);
     if (tmpFile.empty()) {
-        QMessageBox::warning(this, "Plugin Error", "Could not create a private temporary folder.");
+        QMessageBox::warning(this, T("Plugin Error"), T("Could not create a private temporary folder."));
         return;
     }
     struct RemoveOnExit {
@@ -103,23 +104,23 @@ void MainWindow::runUtauPlugin(const core::UtauPluginInfo& plugin) {
     std::string err;
     if (!core::writePluginTempUst(tmpFile.string(), m_project, sorted, targetIndices,
                                   m_voicebank.rootDir, cacheDir.string(), plugin.ustVersion, &err)) {
-        QMessageBox::warning(this, "Plugin Error", QString::fromStdString(err));
+        QMessageBox::warning(this, T("Plugin Error"), QString::fromStdString(err));
         return;
     }
 
     if (!core::executeUtauPlugin(plugin, tmpFile.string(), &err)) {
-        QMessageBox::warning(this, "Plugin Execution Error", QString::fromStdString(err));
+        QMessageBox::warning(this, T("Plugin Execution Error"), QString::fromStdString(err));
         return;
     }
 
     if (!core::applyPluginTempUst(tmpFile.string(), sorted, targetIndices, &err)) {
-        QMessageBox::warning(this, "Plugin Output Error", QString::fromStdString(err));
+        QMessageBox::warning(this, T("Plugin Output Error"), QString::fromStdString(err));
         return;
     }
 
     m_pianoRoll->setNotes(std::move(sorted));
     onNotesChanged();
-    statusBar()->showMessage(QString("Plugin '%1' applied.").arg(QString::fromStdString(plugin.name)));
+    statusBar()->showMessage(T("Plugin '%1' applied.").arg(QString::fromStdString(plugin.name)));
 }
 
 } // namespace utau::ui

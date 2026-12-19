@@ -22,8 +22,9 @@ double getFlagValue(const std::string& flags, char key, double fallback = 0.0);
 /// Sets or updates a numeric flag in a UTAU flag string (removes it if value == 0).
 std::string setFlagValue(const std::string& flags, char key, int value);
 
-/// Evaluates the instantaneous pitch in MIDI note units (fractional) at `timeSec`
-/// within a sorted list of notes at `tempo` BPM.
+/// Evaluates one note's own pitch in MIDI note units (fractional) at `timeSec`, within a sorted
+/// list of notes at `tempo` BPM. In Mode2 it starts where an adjacent previous note leaves off
+/// (bend, control points and vibrato included). The note's own vibrato is not included.
 double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteIndex,
                            double timeSec, double tempo, bool mode2);
 
@@ -55,5 +56,45 @@ bool isAutoPortamentoNeighbor(const Note& cur, const Note& prev, double tempo);
 /// The piano roll draws the whole span so nothing outside the note is lost.
 void pitchCurveExtentMs(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo,
                         bool mode2, double& minMs, double& maxMs);
+
+/// True when the note and the one right before it are sung as one line: neither is a rest and
+/// there is no real gap between them.
+bool arePitchNeighbors(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo);
+
+/// The pitch that sounds at `timeSec` while `noteIndex` is being rendered, vibrato included: that
+/// of the note that owns the instant. In Mode2 a note takes over where its curve starts (before
+/// its own start), so this can be the previous or the next note. Same line the piano roll draws.
+double pitchLineAtTime(const std::vector<Note>& sortedNotes, size_t noteIndex,
+                       double timeSec, double tempo, bool mode2);
+
+/// Like pitchCurveExtentMs, but ending where an adjacent next note takes over: the part of the
+/// line that belongs to this note.
+void pitchSpanMs(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo,
+                 bool mode2, double& minMs, double& maxMs);
+
+/// The note's Mode1 bend (cents) at `localMs`, plus what it carries over from the previous note.
+double effectiveBendCents(const std::vector<Note>& sortedNotes, size_t noteIndex,
+                          double localMs, double tempo, bool mode2);
+
+/// A freehand pitch stroke, written as Mode1 bend into whichever notes own the time it covers.
+/// Notes must be sorted by start. Times are ms on the project timeline.
+class PitchStroke {
+public:
+    enum class Value { MidiPitch, BendCents };
+
+    /// Writes a straight segment from (ms0, v0) to (ms1, v1).
+    void draw(std::vector<Note>& sortedNotes, double ms0, double v0, double ms1, double v1,
+              double tempo, bool mode2, Value kind);
+
+    /// Ends the stroke: where it stopped near a junction, it is blended into the curve around it
+    /// instead of leaving a step.
+    void finish(std::vector<Note>& sortedNotes, double tempo, bool mode2);
+
+private:
+    bool m_any = false;
+    double m_firstMs = 0.0, m_lastMs = 0.0; ///< First and last sample written
+    int m_firstId = -1, m_lastId = -1;      ///< Notes that hold them
+    int m_firstTick = 0, m_lastTick = 0;    ///< Start of those notes
+};
 
 } // namespace utau::core

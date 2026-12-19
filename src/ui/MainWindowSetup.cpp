@@ -1,4 +1,5 @@
 #include "ui/MainWindow.hpp"
+#include "ui/Translator.hpp"
 #include "core/PitchCurve.hpp"
 #include "ui/OtoEditorWidget.hpp"
 #include "ui/PianoRollWidget.hpp"
@@ -104,50 +105,51 @@ void MainWindow::setupMenuBar() {
     buildEditMenu();
     buildViewMenu();
     buildToolsMenu();
+    buildFeaturesMenu();
     buildHelpMenu();
 }
 
 void MainWindow::buildFileMenu() {
-    auto* fileMenu = menuBar()->addMenu("&File");
-    fileMenu->addAction("&New Project", QKeySequence::New, this, &MainWindow::onNewProject);
-    fileMenu->addAction("&Open .ust...", QKeySequence::Open, this, &MainWindow::onOpenUst);
-    fileMenu->addAction("Import .&ustx (OpenUtau)...", this, &MainWindow::onImportUstx);
-    m_recentMenu = fileMenu->addMenu("&Recent Projects");
+    auto* fileMenu = menuBar()->addMenu(T("&File"));
+    fileMenu->addAction(T("&New Project"), QKeySequence::New, this, &MainWindow::onNewProject);
+    fileMenu->addAction(T("&Open .ust..."), QKeySequence::Open, this, &MainWindow::onOpenUst);
+    fileMenu->addAction(T("Import .&ustx (OpenUtau)..."), this, &MainWindow::onImportUstx);
+    m_recentMenu = fileMenu->addMenu(T("&Recent Projects"));
     refreshRecentMenu();
-    fileMenu->addAction("&Save .ust", QKeySequence::Save, this, &MainWindow::onSaveUst);
-    fileMenu->addAction("Save .ust &As...", QKeySequence::SaveAs, this, &MainWindow::onSaveUstAs);
-    fileMenu->addAction("&Export WAV...", QKeySequence(Qt::CTRL | Qt::Key_E), this, &MainWindow::onExportWav);
+    fileMenu->addAction(T("&Save .ust"), QKeySequence::Save, this, &MainWindow::onSaveUst);
+    fileMenu->addAction(T("Save .ust &As..."), QKeySequence::SaveAs, this, &MainWindow::onSaveUstAs);
+    fileMenu->addAction(T("&Export WAV..."), QKeySequence(Qt::CTRL | Qt::Key_E), this, &MainWindow::onExportWav);
     fileMenu->addSeparator();
-    fileMenu->addAction("Load &oto.ini...", this, &MainWindow::onLoadOtoIni);
-    fileMenu->addAction("Load &Voicebank Folder...", this, &MainWindow::onLoadVoicebankDir);
+    fileMenu->addAction(T("Load &oto.ini..."), this, &MainWindow::onLoadOtoIni);
+    fileMenu->addAction(T("Load &Voicebank Folder..."), this, &MainWindow::onLoadVoicebankDir);
     fileMenu->addSeparator();
-    fileMenu->addAction("E&xit", QKeySequence::Quit, this, &QWidget::close);
+    fileMenu->addAction(T("E&xit"), QKeySequence::Quit, this, &QWidget::close);
 }
 
 void MainWindow::buildEditMenu() {
-    auto* editMenu = menuBar()->addMenu("&Edit");
-    editMenu->addAction("&Undo", QKeySequence::Undo, this, &MainWindow::onUndo);
-    editMenu->addAction("&Redo", QKeySequence::Redo, this, &MainWindow::onRedo);
+    auto* editMenu = menuBar()->addMenu(T("&Edit"));
+    editMenu->addAction(T("&Undo"), QKeySequence::Undo, this, &MainWindow::onUndo);
+    editMenu->addAction(T("&Redo"), QKeySequence::Redo, this, &MainWindow::onRedo);
     editMenu->addSeparator();
-    editMenu->addAction("Select &All", QKeySequence::SelectAll, this, [this]() { m_pianoRoll->selectAll(); });
-    editMenu->addAction("&Copy", QKeySequence::Copy, this, [this]() { m_pianoRoll->copySelected(); });
-    editMenu->addAction("Cu&t", QKeySequence::Cut, this, [this]() { m_pianoRoll->cutSelected(); });
-    editMenu->addAction("&Paste", QKeySequence::Paste, this, [this]() { m_pianoRoll->pasteClipboard(); });
-    editMenu->addAction("&Duplicate", QKeySequence(Qt::CTRL | Qt::Key_D), this, [this]() { m_pianoRoll->duplicateSelected(); });
+    editMenu->addAction(T("Select &All"), QKeySequence::SelectAll, this, [this]() { m_pianoRoll->selectAll(); });
+    editMenu->addAction(T("&Copy"), QKeySequence::Copy, this, [this]() { m_pianoRoll->copySelected(); });
+    editMenu->addAction(T("Cu&t"), QKeySequence::Cut, this, [this]() { m_pianoRoll->cutSelected(); });
+    editMenu->addAction(T("&Paste"), QKeySequence::Paste, this, [this]() { m_pianoRoll->pasteClipboard(); });
+    editMenu->addAction(T("&Duplicate"), QKeySequence(Qt::CTRL | Qt::Key_D), this, [this]() { m_pianoRoll->duplicateSelected(); });
     editMenu->addSeparator();
-    editMenu->addAction("&Delete Selected", QKeySequence::Delete, this, [this]() { m_pianoRoll->deleteSelectedNote(); });
+    editMenu->addAction(T("&Delete Selected"), QKeySequence::Delete, this, [this]() { m_pianoRoll->deleteSelectedNote(); });
 }
 
 void MainWindow::buildViewMenu() {
-    auto* viewMenu = menuBar()->addMenu("&View");
-    viewMenu->addAction("Zoom In", QKeySequence::ZoomIn, this, [this]() {
+    auto* viewMenu = menuBar()->addMenu(T("&View"));
+    viewMenu->addAction(T("Zoom In"), QKeySequence::ZoomIn, this, [this]() {
         m_pianoRoll->setHorizontalZoom(m_pianoRoll->horizontalZoom() * 1.25);
     });
-    viewMenu->addAction("Zoom Out", QKeySequence::ZoomOut, this, [this]() {
+    viewMenu->addAction(T("Zoom Out"), QKeySequence::ZoomOut, this, [this]() {
         m_pianoRoll->setHorizontalZoom(m_pianoRoll->horizontalZoom() / 1.25);
     });
     viewMenu->addSeparator();
-    auto* followAct = viewMenu->addAction("Follow Playhead");
+    auto* followAct = viewMenu->addAction(T("Follow Playhead"));
     followAct->setCheckable(true);
     followAct->setChecked(m_settings.followPlayhead);
     followAct->setShortcut(QKeySequence(Qt::Key_F));
@@ -155,17 +157,27 @@ void MainWindow::buildViewMenu() {
         m_settings.followPlayhead = on;
         m_settings.save();
         if (on && m_playing) m_pianoRoll->followPlayhead(true);
-        statusBar()->showMessage(on ? "Follow playhead: on" : "Follow playhead: off");
+        statusBar()->showMessage(on ? T("Follow playhead: on") : T("Follow playhead: off"));
+    });
+    auto* continuousAct = viewMenu->addAction(T("Continuous Scroll"));
+    continuousAct->setCheckable(true);
+    continuousAct->setChecked(m_settings.followContinuous);
+    continuousAct->setToolTip(T("Off: scroll a page at a time"));
+    connect(continuousAct, &QAction::toggled, this, [this](bool on) {
+        m_settings.followContinuous = on;
+        m_settings.save();
+        m_pianoRoll->setFollowContinuous(on);
+        if (m_playing && m_settings.followPlayhead) m_pianoRoll->followPlayhead(true);
     });
 }
 
 void MainWindow::buildToolsMenu() {
-    auto* toolsMenu = menuBar()->addMenu("&Tools");
-    toolsMenu->addAction("&Settings...", QKeySequence(Qt::CTRL | Qt::Key_Comma), this, &MainWindow::onOpenSettings);
+    auto* toolsMenu = menuBar()->addMenu(T("&Tools"));
+    toolsMenu->addAction(T("&Settings..."), QKeySequence(Qt::CTRL | Qt::Key_Comma), this, &MainWindow::onOpenSettings);
     toolsMenu->addSeparator();
-    toolsMenu->addAction("Auto Crossfade (&ACPT)", this, &MainWindow::applyAutoCrossfade);
-    toolsMenu->addAction("Reset Envelopes", this, &MainWindow::resetAllEnvelopes);
-    toolsMenu->addAction("Auto &Vibrato (Selected)", [this]() {
+    toolsMenu->addAction(T("Auto Crossfade (&ACPT)"), this, &MainWindow::applyAutoCrossfade);
+    toolsMenu->addAction(T("Reset Envelopes"), this, &MainWindow::resetAllEnvelopes);
+    toolsMenu->addAction(T("Auto &Vibrato (Selected)"), [this]() {
         auto notes = m_pianoRoll->notes();
         const auto& sel = m_pianoRoll->selectedNoteIds();
         for (auto& n : notes) {
@@ -177,37 +189,38 @@ void MainWindow::buildToolsMenu() {
         }
         m_pianoRoll->setNotes(std::move(notes));
         onNotesChanged();
-        statusBar()->showMessage("Auto vibrato applied to selected notes.");
+        statusBar()->showMessage(T("Auto vibrato applied to selected notes."));
     });
     toolsMenu->addSeparator();
-    auto* autoVcvAct = toolsMenu->addAction("Auto &VCV (Romaji / Hiragana)");
+    auto* autoVcvAct = toolsMenu->addAction(T("Auto &VCV (Romaji / Hiragana)"));
     autoVcvAct->setCheckable(true);
     autoVcvAct->setChecked(m_vbCache.autoVcv());
     connect(autoVcvAct, &QAction::toggled, this, [this](bool checked) {
         if (m_playing) onStop(); else stopRenderThread();
         m_vbCache.setAutoVcv(checked);
         m_synth.clearCache();
-        statusBar()->showMessage(checked ? "Auto VCV enabled." : "Auto VCV disabled (exact alias mode).");
+        statusBar()->showMessage(checked ? T("Auto VCV enabled.") : T("Auto VCV disabled (exact alias mode)."));
     });
-    toolsMenu->addAction("&Prefix Map...", this, &MainWindow::openPrefixMapDialog);
+    toolsMenu->addAction(T("&Prefix Map..."), this, &MainWindow::openPrefixMapDialog);
     toolsMenu->addSeparator();
-    auto* clearCacheAct = toolsMenu->addAction("Clear Cache", this, &MainWindow::clearAllCaches);
+    auto* clearCacheAct = toolsMenu->addAction(T("Clear Cache"), this, &MainWindow::clearAllCaches);
     connect(toolsMenu, &QMenu::aboutToShow, this, [this, clearCacheAct]() {
         const double mb = cacheUsageBytes() / (1024.0 * 1024.0);
-        clearCacheAct->setText(QString("Clear &Cache (%1 MB)").arg(mb, 0, 'f', mb < 10 ? 1 : 0));
+        clearCacheAct->setText(T("Clear &Cache (%1 MB)").arg(mb, 0, 'f', mb < 10 ? 1 : 0));
     });
-    m_pluginsMenu = toolsMenu->addMenu("&Plugins");
+    m_pluginsMenu = toolsMenu->addMenu(T("&Plugins"));
     refreshPluginsMenu();
 }
 
 void MainWindow::buildHelpMenu() {
-    auto* helpMenu = menuBar()->addMenu("&Help");
-    helpMenu->addAction("Keyboard &Shortcuts", QKeySequence::HelpContents, this, [this]() {
-        QMessageBox::information(this, "Keyboard Shortcuts - UTAU-RT",
-            "<b>Transport & Navigation</b><br>"
+    auto* helpMenu = menuBar()->addMenu(T("&Help"));
+    helpMenu->addAction(T("Keyboard &Shortcuts"), QKeySequence::HelpContents, this, [this]() {
+        QMessageBox::information(this, T("Keyboard Shortcuts - UTAU-RT"),
+            T("<b>Transport & Navigation</b><br>"
             "• <b>Space</b>: Play / Stop<br>"
             "• <b>Home</b>: Move playhead to start<br>"
             "• <b>Ctrl + Scroll</b>: Horizontal zoom<br>"
+            "• <b>Alt + Scroll</b>: Row height<br>"
             "• <b>Shift + Scroll</b>: Horizontal scroll<br><br>"
             "<b>Tools (in Piano Roll)</b><br>"
             "• <b>1</b> or <b>V</b>: Arrow (Select / Move / Mode2 Nodes)<br>"
@@ -223,12 +236,12 @@ void MainWindow::buildHelpMenu() {
             "• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>"
             "• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>"
             "• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>"
-            "• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected");
+            "• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected"));
     });
-    helpMenu->addAction("About UTAU-RT", [this]() {
+    helpMenu->addAction(T("About UTAU-RT"), [this]() {
         QMessageBox::about(
-            this, "About UTAU-RT",
-            "<p><b>UTAU-RT 0.1.0</b></p>"
+            this, T("About UTAU-RT"),
+            T("<p><b>UTAU-RT 0.1.0</b></p>"
             "<p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, "
             "faithful to the classic legacy UTAU workflow and interface.</p>"
             "<p><b>Credits &amp; Third-Party Libraries:</b><br>"
@@ -240,8 +253,19 @@ void MainWindow::buildHelpMenu() {
             "<a href=\"https://github.com/mackron/miniaudio\">github.com/mackron/miniaudio</a><br>"
             "• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): "
             "<a href=\"https://www.qt.io/\">qt.io</a><br>"
+            "• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P "
+            "(color theme format; UTAU-RT reads and writes its theme lists): "
+            "<a href=\"https://github.com/HowlingFoxRouko/UtauColours2023\">github.com/HowlingFoxRouko/UtauColours2023</a><br>"
+            "• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): "
+            "<a href=\"https://github.com/jbeder/yaml-cpp\">github.com/jbeder/yaml-cpp</a><br>"
+            "• <b>UtauV</b> (MIT, fork of OpenUtau): the harmony generator and the AutoPitch pipeline are ported "
+            "from it: <a href=\"https://github.com/emeraldsingers/UtauV\">github.com/emeraldsingers/UtauV</a><br>"
+            "• <b>AutoPitch Curve</b> model by asoqwer: downloaded from the UtauV package list when installed "
+            "in Features<br>"
+            "• <b>ONNX Runtime</b> by Microsoft (MIT): runs the AutoPitch model, downloaded when installed: "
+            "<a href=\"https://github.com/microsoft/onnxruntime\">github.com/microsoft/onnxruntime</a><br>"
             "• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): "
-            "<a href=\"https://utau2008.xrea.jp/\">utau2008.xrea.jp</a></p>");
+            "<a href=\"https://utau2008.xrea.jp/\">utau2008.xrea.jp</a></p>"));
     });
 }
 
@@ -269,7 +293,7 @@ void MainWindow::setupToolBar() {
     }
     m_vbIconLabel->setPixmap(defaultIcon);
     m_vbIconLabel->setCursor(Qt::PointingHandCursor);
-    m_vbIconLabel->setToolTip("Click to view Voicebank Profile (character.txt / readme.txt)");
+    m_vbIconLabel->setToolTip(T("Click to view Voicebank Profile (character.txt / readme.txt)"));
     m_vbIconLabel->installEventFilter(this);
     rootH->addWidget(m_vbIconLabel);
 
@@ -293,13 +317,12 @@ void MainWindow::setupToolBar() {
 void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
     row1->setSpacing(5);
 
-    row1->addWidget(new QLabel("Tempo:", headerWidget));
+    row1->addWidget(new QLabel(T("Tempo:"), headerWidget));
     m_bpmSpin = new QDoubleSpinBox(headerWidget);
     m_bpmSpin->setRange(30.0, 300.0);
     m_bpmSpin->setValue(120.0);
     m_bpmSpin->setDecimals(1);
     m_bpmSpin->setFocusPolicy(Qt::ClickFocus);
-    m_bpmSpin->setStyleSheet("background-color: #FFFBE0; color: #111111;");
     connect(m_bpmSpin, QOverload<double>::of(&QDoubleSpinBox::valueChanged), [this](double v) {
         m_project.tempo = v;
         m_pianoRoll->setTempo(v);
@@ -312,7 +335,7 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
     });
     row1->addWidget(m_bpmSpin);
 
-    row1->addWidget(new QLabel("Quantize:", headerWidget));
+    row1->addWidget(new QLabel(T("Quantize:"), headerWidget));
     m_snapCombo = new QComboBox(headerWidget);
     populateNoteValues(m_snapCombo, false);
     m_snapCombo->setCurrentIndex(9); // 1/16 (120)
@@ -321,7 +344,7 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
     });
     row1->addWidget(m_snapCombo);
 
-    row1->addWidget(new QLabel("Length:", headerWidget));
+    row1->addWidget(new QLabel(T("Length:"), headerWidget));
     m_lengthCombo = new QComboBox(headerWidget);
     populateNoteValues(m_lengthCombo, true);
     m_lengthCombo->setCurrentIndex(3); // 1/4 (480)
@@ -331,9 +354,9 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
     row1->addWidget(m_lengthCombo);
 
     m_toolCombo = new QComboBox(headerWidget);
-    m_toolCombo->addItem("Arrow", static_cast<int>(PianoRollWidget::EditTool::Select));
-    m_toolCombo->addItem("Pencil (Note)", static_cast<int>(PianoRollWidget::EditTool::DrawNote));
-    m_toolCombo->addItem("Pencil (Pitch)", static_cast<int>(PianoRollWidget::EditTool::DrawPitch));
+    m_toolCombo->addItem(T("Arrow"), static_cast<int>(PianoRollWidget::EditTool::Select));
+    m_toolCombo->addItem(T("Pencil (Note)"), static_cast<int>(PianoRollWidget::EditTool::DrawNote));
+    m_toolCombo->addItem(T("Pencil (Pitch)"), static_cast<int>(PianoRollWidget::EditTool::DrawPitch));
     connect(m_toolCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int idx) {
         m_pianoRoll->setEditTool(static_cast<PianoRollWidget::EditTool>(m_toolCombo->itemData(idx).toInt()));
     });
@@ -341,7 +364,7 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
 
     auto* zoomInBtn = new QPushButton("+", headerWidget);
     zoomInBtn->setFixedWidth(26);
-    zoomInBtn->setToolTip("Zoom In");
+    zoomInBtn->setToolTip(T("Zoom In"));
     connect(zoomInBtn, &QPushButton::clicked, [this]() {
         m_pianoRoll->setHorizontalZoom(m_pianoRoll->horizontalZoom() * 1.25);
     });
@@ -349,13 +372,13 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
 
     auto* zoomOutBtn = new QPushButton("-", headerWidget);
     zoomOutBtn->setFixedWidth(26);
-    zoomOutBtn->setToolTip("Zoom Out");
+    zoomOutBtn->setToolTip(T("Zoom Out"));
     connect(zoomOutBtn, &QPushButton::clicked, [this]() {
         m_pianoRoll->setHorizontalZoom(m_pianoRoll->horizontalZoom() / 1.25);
     });
     row1->addWidget(zoomOutBtn);
 
-    m_mode2Check = new QCheckBox("Mode2", headerWidget);
+    m_mode2Check = new QCheckBox(T("Mode2"), headerWidget);
     m_mode2Check->setChecked(true);
     connect(m_mode2Check, &QCheckBox::toggled, [this](bool checked) {
         m_project.mode2 = checked;
@@ -364,19 +387,19 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
     });
     row1->addWidget(m_mode2Check);
 
-    auto* addMode2Btn = new QPushButton("+Nodes", headerWidget);
+    auto* addMode2Btn = new QPushButton(T("+Nodes"), headerWidget);
     connect(addMode2Btn, &QPushButton::clicked, this, &MainWindow::applyMode2PointsToSelected);
     row1->addWidget(addMode2Btn);
 
-    auto* clearPitchBtn = new QPushButton("Clear", headerWidget);
+    auto* clearPitchBtn = new QPushButton(T("Clear"), headerWidget);
     connect(clearPitchBtn, &QPushButton::clicked, this, &MainWindow::clearPitchOnSelected);
     row1->addWidget(clearPitchBtn);
 
-    auto* settingsBtn = new QPushButton("Settings...", headerWidget);
+    auto* settingsBtn = new QPushButton(T("Settings..."), headerWidget);
     connect(settingsBtn, &QPushButton::clicked, this, &MainWindow::onOpenSettings);
     row1->addWidget(settingsBtn);
 
-    auto* renderBtn = new QPushButton("Render", headerWidget);
+    auto* renderBtn = new QPushButton(T("Render"), headerWidget);
     connect(renderBtn, &QPushButton::clicked, this, &MainWindow::onExportWav);
     row1->addWidget(renderBtn);
     row1->addStretch(1);
@@ -385,7 +408,7 @@ void MainWindow::buildToolBarRow1(QWidget* headerWidget, QHBoxLayout* row1) {
 void MainWindow::buildToolBarRow2(QWidget* headerWidget, QHBoxLayout* row2) {
     row2->setSpacing(5);
 
-    row2->addWidget(new QLabel("Lyric:", headerWidget));
+    row2->addWidget(new QLabel(T("Lyric:"), headerWidget));
     m_batchLyricEdit = new QLineEdit(headerWidget);
     m_batchLyricEdit->setMinimumWidth(190);
     connect(m_batchLyricEdit, &QLineEdit::returnPressed, this, &MainWindow::applyBatchLyrics);
@@ -402,7 +425,7 @@ void MainWindow::buildToolBarRow2(QWidget* headerWidget, QHBoxLayout* row2) {
     row2->addWidget(stopBtn);
 
 
-    row2->addWidget(new QLabel("Flags:", headerWidget));
+    row2->addWidget(new QLabel(T("Flags:"), headerWidget));
     m_globalFlagsEdit = new QLineEdit(headerWidget);
     m_globalFlagsEdit->setMaximumWidth(90);
     connect(m_globalFlagsEdit, &QLineEdit::textChanged, [this](const QString& text) {
@@ -414,24 +437,24 @@ void MainWindow::buildToolBarRow2(QWidget* headerWidget, QHBoxLayout* row2) {
     });
     row2->addWidget(m_globalFlagsEdit);
 
-    auto* acptBtn = new QPushButton("ACPT", headerWidget);
+    auto* acptBtn = new QPushButton(T("ACPT"), headerWidget);
     connect(acptBtn, &QPushButton::clicked, this, &MainWindow::applyAutoCrossfade);
     row2->addWidget(acptBtn);
 
-    auto* linkBtn = new QPushButton("Link", headerWidget);
+    auto* linkBtn = new QPushButton(T("Link"), headerWidget);
     linkBtn->setCheckable(true);
     linkBtn->setChecked(m_settings.envelopeLink);
-    linkBtn->setToolTip("Link envelopes: the end of a note and the start of the next move together,\n"
-                        "forming one continuous crossfade (also applied when dragging a crossfade)");
+    linkBtn->setToolTip(T("Link envelopes: the end of a note and the start of the next move together,\n"
+                        "forming one continuous crossfade (also applied when dragging a crossfade)"));
     connect(linkBtn, &QPushButton::toggled, this, [this](bool on) {
         m_settings.envelopeLink = on;
         m_settings.save();
         m_pianoRoll->setEnvelopeLink(on);
-        statusBar()->showMessage(on ? "Envelope link: on" : "Envelope link: off");
+        statusBar()->showMessage(on ? T("Envelope link: on") : T("Envelope link: off"));
     });
     row2->addWidget(linkBtn);
 
-    auto* resetEnvBtn = new QPushButton("RESET", headerWidget);
+    auto* resetEnvBtn = new QPushButton(T("RESET"), headerWidget);
     connect(resetEnvBtn, &QPushButton::clicked, this, &MainWindow::resetAllEnvelopes);
     row2->addWidget(resetEnvBtn);
     row2->addStretch(1);
@@ -440,42 +463,51 @@ void MainWindow::buildToolBarRow2(QWidget* headerWidget, QHBoxLayout* row2) {
 QWidget* MainWindow::buildSidePanel() {
     auto* sidePanel = new QWidget(this);
     sidePanel->setMinimumWidth(300);
-    sidePanel->setMaximumWidth(340);
+    sidePanel->setMaximumWidth(380);
     auto* sideLayout = new QVBoxLayout(sidePanel);
     sideLayout->setContentsMargins(4, 4, 4, 4);
     sideLayout->setSpacing(4);
 
-    auto* inspectorGroup = new QGroupBox("Note Properties", sidePanel);
-    // One label/field pair per row: a multi-column grid overflowed the narrow side panel and the
-    // spin buttons painted over the next column's labels.
-    auto* form = new QFormLayout(inspectorGroup);
+    // Tabs instead of stacked group boxes: the inspector, vibrato, layers and voicebank list did
+    // not fit one column and every section ended up squeezed.
+    auto* tabs = new QTabWidget(sidePanel);
+    tabs->setDocumentMode(true);
+    tabs->setUsesScrollButtons(false); // all four titles stay visible, also in wider styles (Breeze)
+    auto makePage = [&](const char* title) {
+        auto* page = new QWidget(tabs);
+        auto* f = new QFormLayout(page);
+        f->setContentsMargins(8, 8, 8, 8);
+        f->setVerticalSpacing(4);
+        f->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        tabs->addTab(page, T(title));
+        return std::make_pair(page, f);
+    };
+    auto [notePage, form] = makePage("Note");
+    auto [vibPage, vibForm] = makePage("Vibrato");
     const std::function<void()> commit = [this]() { onInspectorEdited(); };
-    form->setContentsMargins(6, 6, 6, 6);
-    form->setVerticalSpacing(3);
-    form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
-    m_lyricEdit = new QLineEdit(inspectorGroup);
-    m_noteNumSpin = new QSpinBox(inspectorGroup);
+    m_lyricEdit = new QLineEdit(notePage);
+    m_noteNumSpin = new QSpinBox(notePage);
     m_noteNumSpin->setRange(24, 96);
-    m_lengthSpin = new QSpinBox(inspectorGroup);
+    m_lengthSpin = new QSpinBox(notePage);
     m_lengthSpin->setRange(15, 3840);
     m_lengthSpin->setSingleStep(60);
-    m_intensitySpin = new QSpinBox(inspectorGroup);
+    m_intensitySpin = new QSpinBox(notePage);
     m_intensitySpin->setRange(0, 200);
-    m_velocitySpin = new QSpinBox(inspectorGroup);
+    m_velocitySpin = new QSpinBox(notePage);
     m_velocitySpin->setRange(0, 200);
-    m_modulationSpin = new QSpinBox(inspectorGroup);
+    m_modulationSpin = new QSpinBox(notePage);
     m_modulationSpin->setRange(0, 200);
-    m_portamentoSpin = new QDoubleSpinBox(inspectorGroup);
+    m_portamentoSpin = new QDoubleSpinBox(notePage);
     m_portamentoSpin->setRange(0.0, 500.0);
     m_portamentoSpin->setDecimals(0);
     m_portamentoSpin->setSuffix("ms");
-    m_vibratoSpin = new QDoubleSpinBox(inspectorGroup);
+    m_vibratoSpin = new QDoubleSpinBox(vibPage);
     m_vibratoSpin->setRange(0.0, 100.0);
     m_vibratoSpin->setDecimals(0);
     m_vibratoSpin->setSuffix("%");
     auto makeVib = [&](double lo, double hi, int decimals, const char* suffix) {
-        auto* box = new QDoubleSpinBox(inspectorGroup);
+        auto* box = new QDoubleSpinBox(vibPage);
         box->setRange(lo, hi);
         box->setDecimals(decimals);
         box->setSuffix(suffix);
@@ -488,27 +520,27 @@ QWidget* MainWindow::buildSidePanel() {
     m_vibPhaseSpin = makeVib(0.0, 100.0, 0, "%");
     m_vibOffsetSpin = makeVib(-100.0, 100.0, 0, "%");
     m_vibVolLinkSpin = makeVib(-100.0, 100.0, 0, "%");
-    for (QAbstractSpinBox* box : inspectorGroup->findChildren<QAbstractSpinBox*>()) {
-        box->setMinimumWidth(110);
+    for (QWidget* page : {notePage, vibPage}) {
+        for (QAbstractSpinBox* box : page->findChildren<QAbstractSpinBox*>()) box->setMinimumWidth(110);
     }
-    m_noteFlagsEdit = new QLineEdit(inspectorGroup);
+    m_noteFlagsEdit = new QLineEdit(notePage);
 
-    form->addRow("Lyric:", m_lyricEdit);
-    form->addRow("Note:", m_noteNumSpin);
-    form->addRow("Len:", m_lengthSpin);
-    form->addRow("Int:", makeSliderRow(m_intensitySpin, inspectorGroup, commit));
-    form->addRow("Vel:", makeSliderRow(m_velocitySpin, inspectorGroup, commit));
-    form->addRow("Mod:", makeSliderRow(m_modulationSpin, inspectorGroup, commit));
-    form->addRow("Port:", makeSliderRow(m_portamentoSpin, inspectorGroup, commit));
-    form->addRow("Vib:", makeSliderRow(m_vibratoSpin, inspectorGroup, commit));
-    form->addRow("Flags:", m_noteFlagsEdit);
-    form->addRow("Depth:", makeSliderRow(m_vibDepthSpin, inspectorGroup, commit));
-    form->addRow("Period:", makeSliderRow(m_vibPeriodSpin, inspectorGroup, commit));
-    form->addRow("Fade in:", makeSliderRow(m_vibFadeInSpin, inspectorGroup, commit));
-    form->addRow("Fade out:", makeSliderRow(m_vibFadeOutSpin, inspectorGroup, commit));
-    form->addRow("Phase:", makeSliderRow(m_vibPhaseSpin, inspectorGroup, commit));
-    form->addRow("Offset:", makeSliderRow(m_vibOffsetSpin, inspectorGroup, commit));
-    form->addRow("Vol link:", makeSliderRow(m_vibVolLinkSpin, inspectorGroup, commit));
+    form->addRow(T("Lyric:"), m_lyricEdit);
+    form->addRow(T("Note:"), m_noteNumSpin);
+    form->addRow(T("Len:"), m_lengthSpin);
+    form->addRow(T("Int:"), makeSliderRow(m_intensitySpin, notePage, commit));
+    form->addRow(T("Vel:"), makeSliderRow(m_velocitySpin, notePage, commit));
+    form->addRow(T("Mod:"), makeSliderRow(m_modulationSpin, notePage, commit));
+    form->addRow(T("Port:"), makeSliderRow(m_portamentoSpin, notePage, commit));
+    form->addRow(T("Flags:"), m_noteFlagsEdit);
+    vibForm->addRow(T("Vib:"), makeSliderRow(m_vibratoSpin, vibPage, commit));
+    vibForm->addRow(T("Depth:"), makeSliderRow(m_vibDepthSpin, vibPage, commit));
+    vibForm->addRow(T("Period:"), makeSliderRow(m_vibPeriodSpin, vibPage, commit));
+    vibForm->addRow(T("Fade in:"), makeSliderRow(m_vibFadeInSpin, vibPage, commit));
+    vibForm->addRow(T("Fade out:"), makeSliderRow(m_vibFadeOutSpin, vibPage, commit));
+    vibForm->addRow(T("Phase:"), makeSliderRow(m_vibPhaseSpin, vibPage, commit));
+    vibForm->addRow(T("Offset:"), makeSliderRow(m_vibOffsetSpin, vibPage, commit));
+    vibForm->addRow(T("Vol link:"), makeSliderRow(m_vibVolLinkSpin, vibPage, commit));
 
     connect(m_lyricEdit, &QLineEdit::editingFinished, this, &MainWindow::onInspectorEdited);
     connect(m_noteNumSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, &MainWindow::onInspectorEdited);
@@ -523,11 +555,13 @@ QWidget* MainWindow::buildSidePanel() {
     }
     connect(m_noteFlagsEdit, &QLineEdit::editingFinished, this, &MainWindow::onInspectorEdited);
 
-    sideLayout->addWidget(inspectorGroup);
+    QGroupBox* layersGroup = createLayersPanel(tabs);
+    layersGroup->setTitle(QString());
+    layersGroup->setFlat(true);
+    tabs->addTab(layersGroup, T("Layers"));
 
-    sideLayout->addWidget(createLayersPanel(sidePanel));
-
-    auto* otoGroup = new QGroupBox("Voicebank (oto.ini)", sidePanel);
+    auto* otoGroup = new QGroupBox(tabs);
+    otoGroup->setFlat(true);
     auto* otoLayout = new QVBoxLayout(otoGroup);
     otoLayout->setContentsMargins(4, 4, 4, 4);
 
@@ -543,7 +577,7 @@ QWidget* MainWindow::buildSidePanel() {
     });
     auto* refreshSingersBtn = new QPushButton("↻", otoGroup);
     refreshSingersBtn->setFixedWidth(26);
-    refreshSingersBtn->setToolTip("Rescan singers folder");
+    refreshSingersBtn->setToolTip(T("Rescan singers folder"));
     connect(refreshSingersBtn, &QPushButton::clicked, this, &MainWindow::scanSingersFolder);
     singerRow->addWidget(m_singerCombo, 1);
     singerRow->addWidget(refreshSingersBtn);
@@ -553,7 +587,8 @@ QWidget* MainWindow::buildSidePanel() {
     connect(m_otoList, &QListWidget::itemClicked, this, &MainWindow::onOtoItemClicked);
     connect(m_otoList, &QListWidget::itemDoubleClicked, this, &MainWindow::onOtoItemActivated);
     otoLayout->addWidget(m_otoList);
-    sideLayout->addWidget(otoGroup, 1);
+    tabs->addTab(otoGroup, T("Voicebank"));
+    sideLayout->addWidget(tabs, 1);
     return sidePanel;
 }
 
@@ -561,14 +596,14 @@ QWidget* MainWindow::buildLaneBar(QWidget* parent) {
     auto* bar = new QWidget(parent);
     auto* barH = new QHBoxLayout(bar);
     barH->setContentsMargins(6, 2, 6, 2);
-    barH->addWidget(new QLabel("Lane:", bar));
+    barH->addWidget(new QLabel(T("Lane:"), bar));
     m_paramCombo = new QComboBox(bar);
-    m_paramCombo->addItem("Intensity", "BUILTIN:0");
-    m_paramCombo->addItem("Velocity", "BUILTIN:1");
-    m_paramCombo->addItem("Modulation", "BUILTIN:2");
-    m_paramCombo->addItem("Envelope", "BUILTIN:3");
-    m_paramCombo->addItem("PitchBend", "BUILTIN:4");
-    m_paramCombo->addItem("Crossfade", "BUILTIN:6");
+    m_paramCombo->addItem(T("Intensity"), "BUILTIN:0");
+    m_paramCombo->addItem(T("Velocity"), "BUILTIN:1");
+    m_paramCombo->addItem(T("Modulation"), "BUILTIN:2");
+    m_paramCombo->addItem(T("Envelope"), "BUILTIN:3");
+    m_paramCombo->addItem(T("PitchBend"), "BUILTIN:4");
+    m_paramCombo->addItem(T("Crossfade"), "BUILTIN:6");
 
     struct FlagLaneEntry { const char* title; char key; const char* shortLabel; int minV; int maxV; };
     static constexpr FlagLaneEntry kTainahLanes[] = {
@@ -595,7 +630,7 @@ QWidget* MainWindow::buildLaneBar(QWidget* parent) {
         {"Vib Mod Blend (M: 0..100)",     'M', "Mod (M)",     0, 100},
     };
     for (size_t i = 0; i < std::size(kTainahLanes); ++i) {
-        m_paramCombo->addItem(kTainahLanes[i].title, QString("FLAG:%1").arg(static_cast<int>(i)));
+        m_paramCombo->addItem(T(kTainahLanes[i].title), QString("FLAG:%1").arg(static_cast<int>(i)));
     }
 
     connect(m_paramCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int idx) {
@@ -633,8 +668,8 @@ void MainWindow::setupCentralUi() {
     connect(m_otoEditor, &OtoEditorWidget::auditionRequested, this, &MainWindow::onOtoAuditionRequested);
     connect(m_otoEditor, &OtoEditorWidget::saveRequested, this, &MainWindow::onOtoSaveRequested);
 
-    m_tabs->addTab(m_pianoRoll, "Piano Roll");
-    m_tabs->addTab(m_otoEditor, "Oto Editor");
+    m_tabs->addTab(m_pianoRoll, T("Piano Roll"));
+    m_tabs->addTab(m_otoEditor, T("Oto Editor"));
     // The lane selector sits under the piano roll, next to the lane it controls. It is hidden on the
     // Oto Editor tab, where no parameter lane exists.
     auto* leftColumn = new QWidget(this);

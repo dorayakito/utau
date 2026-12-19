@@ -9,11 +9,9 @@
 RenderProgressOverlay::RenderProgressOverlay(QWidget* parent) : QFrame(parent) {
     setObjectName("renderOverlay");
     setStyleSheet(
-        "#renderOverlay { background: #F4F6F9; border: 1px solid #8A94A3; border-radius: 4px; }"
-        "QLabel#alias { color: #1B1F24; font-size: 13px; font-weight: bold; }"
-        "QProgressBar { border: 1px solid #8A94A3; border-radius: 2px; background: #FFFFFF;"
-        "  height: 10px; max-height: 10px; }"
-        "QProgressBar::chunk { background: #0A6FC2; }");
+        // System colors: the box matches light and dark desktop themes alike.
+        "#renderOverlay { background: palette(window); border: 1px solid palette(mid); border-radius: 4px; }"
+        "QLabel#alias { font-size: 13px; font-weight: bold; }");
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(10, 6, 6, 8);

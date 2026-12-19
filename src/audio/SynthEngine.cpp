@@ -489,7 +489,7 @@ RenderResult SynthEngine::renderTrack(
             }
         }
 
-        const double overlapPitch = core::evaluatePitchAtTime(
+        const double overlapPitch = core::pitchLineAtTime(
             sorted, s.origIdx,
             originSec + std::max(0.0, s.actualStartSec) + 0.5 * s.effOverlapSec,
             s.noteTempo, project.mode2);

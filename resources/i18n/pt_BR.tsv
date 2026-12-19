@@ -1,0 +1,409 @@
+# UTAU-RT UI translation: English<TAB>pt_BR
+Theme:	Tema:
+Duplicate	Duplicar
+Rename...	Renomear...
+Delete	Excluir
+Dark interface	Interface escura
+Import themes...	Importar temas...
+Export themes...	Exportar temas...
+Import setting.ini...	Importar setting.ini...
+Apply to setting.ini...	Aplicar ao setting.ini...
+UTAU Colours / utaucolors theme list	Lista de temas do UTAU Colours / utaucolors
+Writes the colors to a UTAU setting.ini (keeps a .bak)	Grava as cores em um setting.ini do UTAU (mantém um .bak)
+Rename Theme	Renomear tema
+New theme name:	Novo nome do tema:
+Theme names cannot contain [ or ].	O nome do tema não pode conter [ ou ].
+Delete Theme	Excluir tema
+Delete the theme "%1"?	Excluir o tema "%1"?
+Import Theme List	Importar lista de temas
+Theme list (*.ini);;All files (*)	Lista de temas (*.ini);;Todos os arquivos (*)
+Could not read the file (missing or too large).	Não foi possível ler o arquivo (ausente ou grande demais).
+No themes found in this file.	Nenhum tema encontrado neste arquivo.
+Imported %1 theme(s).	%1 tema(s) importado(s).
+Export Theme List	Exportar lista de temas
+Theme list (*.ini)	Lista de temas (*.ini)
+Could not write the file.	Não foi possível gravar o arquivo.
+Import from UTAU setting.ini	Importar do setting.ini do UTAU
+setting.ini (*.ini);;All files (*)	setting.ini (*.ini);;Todos os arquivos (*)
+Import from setting.ini	Importar do setting.ini
+This setting.ini has no COLOR_ entries.	Este setting.ini não tem entradas COLOR_.
+Apply Theme to UTAU setting.ini	Aplicar tema ao setting.ini do UTAU
+Apply to setting.ini	Aplicar ao setting.ini
+Theme "%1" written to %2.\nThe previous file was kept as %2.bak.	Tema "%1" gravado em %2.\nO arquivo anterior foi mantido como %2.bak.
+Ready. Engine: %1 | Press F1 for shortcuts.	Pronto. Motor: %1 | F1 mostra os atalhos.
+Auto crossfade (ACPT) applied to %1 transition(s).	Crossfade automático (ACPT) aplicado em %1 transição(ões).
+Envelopes reset to default.	Envelopes restaurados ao padrão.
+Settings saved. Resampler: %1 | Wavtool: %2	Configurações salvas. Resampler: %1 | Wavtool: %2
+No notes to play.	Nenhuma nota para tocar.
+Audio Error	Erro de áudio
+Failed to initialize audio device (PulseAudio/PipeWire/ALSA).	Falha ao iniciar o dispositivo de áudio (PulseAudio/PipeWire/ALSA).
+Playing (%1)...	Tocando (%1)...
+Paused at %1:%2	Pausado em %1:%2
+Stopped.	Parado.
+Pan: L%1	Pan: E%1
+Pan: R%1	Pan: D%1
+Pan: Center	Pan: Centro
+Opacity: %1%	Opacidade: %1%
+Choose Color...	Escolher cor...
+Reset Volume & Pan	Restaurar volume e pan
+Choose Layer Color	Cor da layer
+Rename Layer	Renomear layer
+Layer Name:	Nome da layer:
+Layers (Multitrack)	Layers (multitrilha)
+Add Arrangement Layer	Adicionar layer
+Delete Active Layer	Excluir layer ativa
+Toggle Mute	Mudo
+Toggle Solo	Solo
+Ghost	Fantasma
+Toggle Ghost Visibility in Background	Mostrar as notas desta layer ao fundo
+(No plugins found in plugins/)	(Nenhum plugin em plugins/)
+Open User Plugins Folder	Abrir pasta de plugins do usuário
+Reload Plugins	Recarregar plugins
+No notes for plugin.	Nenhuma nota para o plugin.
+Run plugin	Executar plugin
+Plugin cancelled.	Plugin cancelado.
+Plugin Error	Erro no plugin
+Could not create a private temporary folder.	Não foi possível criar uma pasta temporária privada.
+Plugin Execution Error	Erro ao executar o plugin
+Plugin Output Error	Erro na saída do plugin
+Plugin '%1' applied.	Plugin '%1' aplicado.
+(No recent projects)	(Nenhum projeto recente)
+Clear Recent Projects	Limpar projetos recentes
+Unsaved Changes	Alterações não salvas
+The current project has unsaved changes. Save before continuing?	O projeto atual tem alterações não salvas. Salvar antes de continuar?
+New project created.	Novo projeto criado.
+Open .ust File	Abrir arquivo .ust
+UTAU Sequence (*.ust);;All Files (*)	Sequência UTAU (*.ust);;Todos os arquivos (*)
+Import OpenUtau Project	Importar projeto do OpenUtau
+OpenUtau Project (*.ustx);;All Files (*)	Projeto OpenUtau (*.ustx);;Todos os arquivos (*)
+Import Failed	Falha na importação
+Imported with notes	Importado com observações
+Some features were not imported:\n\n- 	Alguns recursos não foram importados:\n\n- 
+Imported %1	%1 importado
+File Not Found	Arquivo não encontrado
+Could not find '%1'.	Não foi possível encontrar '%1'.
+Loaded %1 (%2 notes, %3 layers)	%1 carregado (%2 notas, %3 layers)
+Recovery copy saved: %1	Cópia de recuperação salva: %1
+Save .ust File	Salvar arquivo .ust
+UTAU Sequence (*.ust)	Sequência UTAU (*.ust)
+Project saved to %1	Projeto salvo em %1
+Save Error	Erro ao salvar
+Could not write the .ust file.	Não foi possível gravar o arquivo .ust.
+Export WAV	Exportar WAV
+WAV Audio (*.wav)	Áudio WAV (*.wav)
+Exporting WAV...	Exportando WAV...
+Audio exported to %1	Áudio exportado para %1
+WAV Export Error	Erro ao exportar WAV
+Undo.	Desfeito.
+Redo.	Refeito.
+Cache cleared (%1 MB freed). Notes will be re-analyzed on the next render.	Cache limpo (%1 MB liberados). As notas serão analisadas de novo no próximo render.
+&File	&Arquivo
+&New Project	&Novo projeto
+&Open .ust...	&Abrir .ust...
+Import .&ustx (OpenUtau)...	Importar .&ustx (OpenUtau)...
+&Recent Projects	Projetos &recentes
+&Save .ust	&Salvar .ust
+Save .ust &As...	Salvar .ust &como...
+&Export WAV...	&Exportar WAV...
+Load &oto.ini...	Carregar &oto.ini...
+Load &Voicebank Folder...	Carregar pasta do &voicebank...
+E&xit	Sai&r
+&Edit	&Editar
+&Undo	&Desfazer
+&Redo	&Refazer
+Select &All	Selecionar &tudo
+&Copy	&Copiar
+Cu&t	Recor&tar
+&Paste	C&olar
+&Duplicate	D&uplicar
+&Delete Selected	E&xcluir selecionadas
+&View	E&xibir
+Zoom In	Aumentar zoom
+Zoom Out	Diminuir zoom
+Follow Playhead	Seguir a playhead
+Follow playhead: on	Seguir a playhead: ligado
+Follow playhead: off	Seguir a playhead: desligado
+Continuous Scroll	Rolagem contínua
+Off: scroll a page at a time	Desligado: rola uma página por vez
+&Tools	&Ferramentas
+&Settings...	&Configurações...
+Auto Crossfade (&ACPT)	Crossfade automático (&ACPT)
+Reset Envelopes	Restaurar envelopes
+Auto &Vibrato (Selected)	&Vibrato automático (selecionadas)
+Auto vibrato applied to selected notes.	Vibrato automático aplicado às notas selecionadas.
+Auto &VCV (Romaji / Hiragana)	&VCV automático (romaji / hiragana)
+Auto VCV enabled.	VCV automático ligado.
+Auto VCV disabled (exact alias mode).	VCV automático desligado (alias exato).
+&Prefix Map...	Mapa de &prefixos...
+Clear Cache	Limpar cache
+Clear &Cache (%1 MB)	Limpar &cache (%1 MB)
+&Help	Aj&uda
+Keyboard &Shortcuts	&Atalhos de teclado
+Keyboard Shortcuts - UTAU-RT	Atalhos de teclado - UTAU-RT
+About UTAU-RT	Sobre o UTAU-RT
+Click to view Voicebank Profile (character.txt / readme.txt)	Clique para ver o perfil do voicebank (character.txt / readme.txt)
+Quantize:	Quantizar:
+Length:	Duração:
+Arrow	Seta
+Pencil (Note)	Lápis (nota)
+Pencil (Pitch)	Lápis (pitch)
++Nodes	+Pontos
+Clear	Limpar
+Settings...	Configurações...
+Render	Renderizar
+Lyric:	Letra:
+Link	Ligar
+Link envelopes: the end of a note and the start of the next move together,\nforming one continuous crossfade (also applied when dragging a crossfade)	Ligar envelopes: o fim de uma nota e o início da seguinte se movem juntos,\nformando um crossfade contínuo (vale também ao arrastar um crossfade)
+Envelope link: on	Ligar envelopes: ligado
+Envelope link: off	Ligar envelopes: desligado
+RESET	RESTAURAR
+Note Properties	Propriedades da nota
+Note:	Nota:
+Len:	Dur:
+Depth:	Profundidade:
+Period:	Período:
+Phase:	Fase:
+Offset:	Deslocamento:
+Rescan singers folder	Reler a pasta de cantores
+Intensity	Intensidade
+Velocity	Velocidade
+Modulation	Modulação
+Oto Editor	Editor de oto
+Load oto.ini	Carregar oto.ini
+oto.ini (oto.ini);;INI (*.ini);;All Files (*)	oto.ini (oto.ini);;INI (*.ini);;Todos os arquivos (*)
+Loaded %1 oto.ini entries	%1 entradas do oto.ini carregadas
+Select Voicebank Folder	Escolher pasta do voicebank
+(Select Singer)	(Escolher cantor)
+Voicebank '%1' loaded (%2 entries)	Voicebank '%1' carregado (%2 entradas)
+Saved oto.ini and applied changes to voicebank and Piano Roll.	oto.ini salvo e alterações aplicadas ao voicebank e ao piano roll.
+Could not write one or more oto.ini files.	Não foi possível gravar um ou mais arquivos oto.ini.
+Prefix map saved and applied.	Mapa de prefixos salvo e aplicado.
+%1 ms  |  Q:Offset  W:Consonant  E:Overlap  R:Preutterance  T:Cutoff  |  Space:Audition	%1 ms  |  Q:Offset  W:Consoante  E:Overlap  R:Preutterance  T:Cutoff  |  Espaço:Ouvir
+No entry selected (hover waveform and use Q/W/E/R/T or drag markers)	Nenhuma entrada selecionada (passe o mouse na onda e use Q/W/E/R/T ou arraste os marcadores)
+Offset (Q - blue):	Offset (Q - azul):
+Consonant (W - pink):	Consoante (W - rosa):
+Overlap (E - green):	Overlap (E - verde):
+Preutterance (R - red):	Preutterance (R - vermelho):
+Cutoff (T - blue right):	Cutoff (T - azul à direita):
+▶ Audition Slice (Space)	▶ Ouvir trecho (Espaço)
+Save oto.ini	Salvar oto.ini
+WAV: %1  |  Alias: %2  (hover waveform: Q=Offset, W=Consonant, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)	WAV: %1  |  Alias: %2  (sobre a onda: Q=Offset, W=Consoante, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)
+Reset Crossfade to oto.ini	Restaurar crossfade do oto.ini
+Hard Cut (5 ms)	Corte seco (5 ms)
+Curve: S-Curve	Curva: S
+Curve: Linear	Curva: linear
+Curve: R-Curve (Ease-Out)	Curva: R (desacelera)
+Curve: J-Curve (Ease-In)	Curva: J (acelera)
+Delete Control Point	Excluir ponto de controle
+Add Pitch Control Point Here	Adicionar ponto de pitch aqui
+Reset Portamento	Restaurar portamento
+Clear PitchBend (Mode1)	Limpar PitchBend (Mode1)
+Settings - UTAU-RT	Configurações - UTAU-RT
+Appearance	Aparência
+Rendering	Renderização
+Audio	Áudio
+Paths	Caminhos
+Advanced	Avançado
+System	Sistema
+Applies after restart.	Vale ao reiniciar.
+Language:	Idioma:
+Engine	Motor
+External	Externo
+Browse...	Procurar...
+Select External Resampler	Escolher resampler externo
+DIO (fast)	DIO (rápido)
+Harvest (accurate)	Harvest (preciso)
+Select External Wavtool	Escolher wavtool externo
+Path:	Caminho:
+F0 method:	Método de F0:
+Notes	Notas
+No limit	Sem limite
+Longer stretches use Tainah.	Esticamentos maiores usam o Tainah.
+PSOLA stretch limit:	Limite de esticamento do PSOLA:
+Min crossfade:	Crossfade mínimo:
+Wine found: .exe tools work.	Wine encontrado: ferramentas .exe funcionam.
+Wine not found: Linux tools only.	Wine não encontrado: só ferramentas Linux.
+Notes (memory):	Notas (memória):
+Analysis (disk):	Análise (disco):
+Playback	Reprodução
+System default	Padrão do sistema
+ (not found)	 (não encontrado)
+Higher: fewer dropouts, slower start.	Maior: menos falhas, início mais lento.
+Device:	Dispositivo:
+Pre-buffer:	Pré-buffer:
+Defaults	Padrões
+Play notes on click	Tocar a nota ao clicar
+History	Histórico
+Off	Desligado
+Saves a recovery copy; the project file is not changed.	Salva uma cópia de recuperação; o arquivo do projeto não muda.
+Undo steps:	Passos de desfazer:
+Autosave:	Salvamento automático:
+Folders	Pastas
+Select Singers Folder	Escolher pasta de cantores
+Singers:	Cantores:
+Voicebank Profile - %1	Perfil do voicebank - %1
+Author: %1	Autor: %1
+Folder: %1	Pasta: %1
+Prefix Map - %1	Mapa de prefixos - %1
+Map MIDI pitches (C7 down to C1) to alias prefixes and suffixes (prefix.map).	Associe as alturas MIDI (de C7 a C1) a prefixos e sufixos de alias (prefix.map).
+Prefix Map Error	Erro no mapa de prefixos
+Could not save prefix.map to voicebank folder.	Não foi possível salvar o prefix.map na pasta do voicebank.
+White key	Tecla branca
+Black key	Tecla preta
+Piano roll row (white key)	Linha do piano roll (tecla branca)
+Piano roll row (black key)	Linha do piano roll (tecla preta)
+Piano roll row divider	Divisória das linhas
+Measure line	Linha de compasso
+Quarter note line	Linha de tempo (semínima)
+Measure background	Fundo da régua
+Measure / octave text	Texto da régua / oitavas
+Note	Nota
+Note (first of selection)	Nota (primeira da seleção)
+Note (selected)	Nota (selecionada)
+Note text	Texto da nota
+Note text (first of selection)	Texto da nota (primeira da seleção)
+Note text (selected)	Texto da nota (selecionada)
+Rest	Pausa
+Rest (first of selection)	Pausa (primeira da seleção)
+Rest (selected)	Pausa (selecionada)
+Pitch line	Linha de pitch
+Pitch line (selected)	Linha de pitch (selecionada)
+Initial tempo text	Texto do tempo inicial
+Tempo change text	Texto de mudança de tempo
+Window canvas	Fundo da janela
+Lane label panel	Painel do nome da lane
+Parameter lane background	Fundo da lane
+Parameter lane guide lines	Linhas-guia da lane
+Parameter lane text	Texto da lane
+Gender (g: -100..100)	Gênero (g: -100..100)
+Breathiness (B: 0..100)	Soprosidade (B: 0..100)
+Tension (T: -100..100)	Tensão (T: -100..100)
+Airiness (A: 0..100)	Ar (A: 0..100)
+Warmth (W: -100..100)	Calor (W: -100..100)
+Formant Shift (F: -100..100)	Deslocamento de formantes (F: -100..100)
+Consonant Adj (C: -100..100)	Ajuste de consoante (C: -100..100)
+Attack Edge (E: -100..100)	Ataque (E: -100..100)
+Nasality (N: 0..100)	Nasalidade (N: 0..100)
+Singers Formant (S: -100..100)	Formante do cantor (S: -100..100)
+Rhotic / R (R: 0..100)	Rótico / R (R: 0..100)
+Vowel Open F1 (V: -100..100)	Abertura da vogal F1 (V: -100..100)
+Vowel Front F2 (D: -100..100)	Anterioridade da vogal F2 (D: -100..100)
+De-Esser (s: 0..100)	De-esser (s: 0..100)
+Saturation (U: -100..100)	Saturação (U: -100..100)
+Humanize (J: 0..100)	Humanizar (J: 0..100)
+Adaptive Larynx (K: -100..100)	Laringe adaptativa (K: -100..100)
+Pitch Offset (t: -100..100)	Ajuste de pitch (t: -100..100)
+High Cut (Q: 0..99)	Corte de agudos (Q: 0..99)
+Vib Mod Blend (M: 0..100)	Mistura de vibrato (M: 0..100)
+<b>Transport & Navigation</b><br>• <b>Space</b>: Play / Stop<br>• <b>Home</b>: Move playhead to start<br>• <b>Ctrl + Scroll</b>: Horizontal zoom<br>• <b>Alt + Scroll</b>: Row height<br>• <b>Shift + Scroll</b>: Horizontal scroll<br><br><b>Tools (in Piano Roll)</b><br>• <b>1</b> or <b>V</b>: Arrow (Select / Move / Mode2 Nodes)<br>• <b>2</b> or <b>B</b>: Pencil (Draw Note)<br>• <b>3</b> or <b>P</b>: Pencil (Draw Pitch Mode1)<br>• <b>M</b>: Toggle Mode2<br>• <b>G</b> / <b>Shift+G</b>: Add Mode2 nodes / Clear pitch<br><br><b>Note Editing & Files</b><br>• <b>Double-click</b> or <b>F2</b>: Edit lyric inline<br>• <b>Up / Down</b> (<b>Shift + Up / Down</b>): Transpose ±1 semitone (±1 octave)<br>• <b>Left / Right</b> (<b>Shift + Left / Right</b>): Nudge time (±snap / ±1 beat)<br>• <b>Ctrl + Left / Right</b>: Resize note length (±snap)<br>• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected	<b>Reprodução e navegação</b><br>• <b>Espaço</b>: tocar / parar<br>• <b>Home</b>: playhead para o início<br>• <b>Ctrl + Scroll</b>: zoom horizontal<br>• <b>Alt + Scroll</b>: altura das linhas<br>• <b>Shift + Scroll</b>: rolagem horizontal<br><br><b>Ferramentas (piano roll)</b><br>• <b>1</b> ou <b>V</b>: seta (selecionar / mover / pontos Mode2)<br>• <b>2</b> ou <b>B</b>: lápis (desenhar nota)<br>• <b>3</b> ou <b>P</b>: lápis (desenhar pitch Mode1)<br>• <b>M</b>: liga/desliga Mode2<br>• <b>G</b> / <b>Shift+G</b>: adicionar pontos Mode2 / limpar pitch<br><br><b>Notas e arquivos</b><br>• <b>Duplo clique</b> ou <b>F2</b>: editar a letra<br>• <b>Cima / Baixo</b> (<b>Shift + Cima / Baixo</b>): transpor ±1 semitom (±1 oitava)<br>• <b>Esquerda / Direita</b> (<b>Shift + Esquerda / Direita</b>): mover no tempo (±grade / ±1 tempo)<br>• <b>Ctrl + Esquerda / Direita</b>: mudar a duração (±grade)<br>• <b>Ctrl+A / C / X / V / D</b>: selecionar tudo / copiar / recortar / colar / duplicar<br>• <b>Ctrl+Z / Ctrl+Y</b>: desfazer / refazer<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: salvar / salvar como / exportar WAV<br>• <b>Ctrl+,</b>: configurações | <b>Delete</b>: excluir selecionadas
+<p><b>UTAU-RT 0.1.0</b></p><p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, faithful to the classic legacy UTAU workflow and interface.</p><p><b>Credits &amp; Third-Party Libraries:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>	<p><b>UTAU-RT 0.1.0</b></p><p>Uma versão livre e de código aberto (FOSS) do UTAU, feita nativamente para Linux, fiel ao fluxo de trabalho e à interface do UTAU clássico.</p><p><b>Créditos e bibliotecas de terceiros:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>
+Automatic (light/dark from system)	Automático (claro/escuro do sistema)
+%1 harmony layer(s) added (key: %2 %3).	%1 layer(s) de harmonia adicionado(s) (tom: %2 %3).
+%1 is still needed by %2.	%2 ainda precisa de %1.
+Allow sevenths and sus chords	Permitir sétimas e acordes sus
+Automatic (%1, %2%)	Automático (%1, %2%)
+AutoPitch	AutoPitch
+AutoPitch drew the pitch of %1 note(s).	AutoPitch desenhou o pitch de %1 nota(s).
+AutoPitch is drawing the pitch curve...	O AutoPitch está desenhando a curva de pitch...
+Built in	Embutido
+Cancel	Cancelar
+Cannot write the download.	Não foi possível gravar o download.
+Chord change:	Troca de acorde:
+Could not finish the installation.	Não foi possível concluir a instalação.
+Could not remove %1.	Não foi possível remover %1.
+Could not unpack: %1	Não foi possível descompactar: %1
+Download	Download
+Download failed: %1	O download falhou: %1
+Downloading %1...	Baixando %1...
+F&eatures	F&eatures
+Features	Features
+Follow each note	Seguir cada nota
+Generate	Gerar
+Harmonies for the selected notes, as new layers.	Harmonias para as notas selecionadas, em novos layers.
+Harmonies for the whole layer, as new layers.	Harmonias para o layer inteiro, em novos layers.
+Harmony Generator	Gerador de Harmonias
+Harmony Generator...	Gerador de Harmonias...
+Install	Instalar
+Install %1	Instalar %1
+Install AutoPitch in Features first.	Instale o AutoPitch em Features primeiro.
+Installed	Instalado
+Installing %1...	Instalando %1...
+Keep voices from crossing	Evitar que as vozes se cruzem
+Key:	Tom:
+Leave lyrics empty	Deixar a letra vazia
+License: %1	Licença: %1
+Loose timing:	Tempo solto:
+major	maior
+Manage Features...	Gerenciar Features...
+minor	menor
+Mode:	Modo:
+No download for this computer.	Sem download para este computador.
+No notes for the harmony generator.	Sem notas para o gerador de harmonias.
+Not available for this computer	Indisponível para este computador
+Not installed by UTAU-RT.	Não foi instalado pelo UTAU-RT.
+On	Ligado
+One bar	Um compasso
+One beat	Um tempo
+Two beats	Dois tempos
+Remove	Remover
+Remove %1	Remover %1
+Remove %1 from this computer?	Remover %1 deste computador?
+same as the melody	igual à melodia
+Style:	Estilo:
+Sustained choir pads	Coral sustentado (pads)
+The download does not match the expected checksum, so it was discarded.	O download não confere com o checksum esperado e foi descartado.
+The download is larger than expected.	O download é maior que o esperado.
+The harmony generator found no notes to harmonize.	O gerador de harmonias não encontrou notas para harmonizar.
+Total: %1	Total: %1
+(Turn features on in Manage Features)	(Ative features em Gerenciar Features)
+Turn off	Desligar
+Turn on	Ligar
+UTAU plugin	Plugin UTAU
+UTAU-RT will download and install:	O UTAU-RT vai baixar e instalar:
+Voices:	Vozes:
+Volume:	Volume:
+Optional extras. Downloads come from each author's official page and are checked before installing.	Extras opcionais. Os downloads vêm da página oficial de cada autor e são verificados antes de instalar.
+A plugin is a program that runs on your computer with your permissions when you use it. Install only plugins you trust.	Um plugin é um programa que roda no seu computador com as suas permissões quando você o usa. Instale apenas plugins em que você confia.
+AutoPitch is made for Mode2: it adds to the automatic portamento between notes. Turn Mode2 on now?	O AutoPitch foi feito para o Mode2: ele soma ao portamento automático entre as notas. Ligar o Mode2 agora?
+Detects the key and chords of the active layer and writes harmony voices as new layers (pop, choir or cinematic style, or sustained choir pads).	Detecta o tom e os acordes do layer ativo e escreve as vozes de harmonia em novos layers (estilo pop, coral ou cinematográfico, ou coral sustentado).
+A neural model draws a natural pitch curve over the notes (overshoot, preparation, droops at phrase ends). Writes the PitchBend of the selected notes.	Um modelo neural desenha uma curva de pitch natural sobre as notas (overshoot, preparação, caídas no fim das frases). Escreve o PitchBend das notas selecionadas.
+Library that runs neural models such as AutoPitch. Installed together with the features that need it.	Biblioteca que roda modelos neurais como o AutoPitch. É instalada junto com as features que precisam dela.
+Changes ん lyrics to the variant that fits the next note.	Troca a letra ん pela variante que combina com a próxima nota.
+Windows program: needs Wine	Programa de Windows: precisa do Wine
+Randomizes note lengths a little for a less mechanical timing.	Varia um pouco a duração das notas para um tempo menos mecânico.
+Windows .NET program: needs Wine with .NET (Wine Mono)	Programa .NET de Windows: precisa do Wine com .NET (Wine Mono)
+Applies the P0 flag to [C C] notes in VCCV projects.	Aplica a flag P0 às notas [C C] em projetos VCCV.
+Pop	Pop
+Choir	Coral
+Cinematic	Cinematográfico
+Harmony 1	Harmonia 1
+Harmony 2	Harmonia 2
+Harmony 3	Harmonia 3
+Harmony 4	Harmonia 4
+AutoPitch...	AutoPitch...
+Adjust the curve before applying it. The piano roll shows the result as you go.	Ajuste a curva antes de aplicar. O piano roll mostra o resultado enquanto você mexe.
+Whole layer	Camada inteira
+Selected notes (%1)	Notas selecionadas (%1)
+Apply to:	Aplicar em:
+Subtle	Sutil
+Natural	Natural
+Expressive	Expressivo
+Model original	Original do modelo
+Custom	Personalizado
+Overall amount:	Intensidade geral:
+Scales the whole curve.	Aumenta ou reduz a curva inteira.
+Phrase start:	Início de frase:
+The rise into the first note after a silence.	A subida até a primeira nota depois de um silêncio.
+Transitions:	Transições:
+Dips and overshoots where one note changes to the next.	Os mergulhos e exageros na passagem de uma nota para outra.
+Sustain:	Sustentação:
+Movement in the middle of held notes.	O movimento no meio das notas longas.
+Phrase end:	Fim de frase:
+The fall of the last note before a silence.	A queda da última nota antes de um silêncio.
+Smoothing:	Suavização:
+Rounds off fast changes.	Arredonda as mudanças rápidas.
+Maximum deviation:	Desvio máximo:
+Compresses whatever strays further than this from the note.	Comprime o que se afasta da nota além deste valor.
+Listen	Ouvir
+Stop	Parar
+Apply	Aplicar

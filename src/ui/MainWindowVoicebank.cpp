@@ -1,5 +1,6 @@
 // MainWindow: voicebank loading, oto list and Oto Editor actions.
 #include "ui/MainWindow.hpp"
+#include "ui/Translator.hpp"
 #include "core/OtoParser.hpp"
 #include "ui/OtoEditorWidget.hpp"
 #include "ui/PianoRollWidget.hpp"
@@ -37,7 +38,7 @@ void MainWindow::refreshOtoList() {
 }
 
 void MainWindow::onLoadOtoIni() {
-    const QString path = QFileDialog::getOpenFileName(this, "Load oto.ini", QString(), "oto.ini (oto.ini);;INI (*.ini);;All Files (*)");
+    const QString path = QFileDialog::getOpenFileName(this, T("Load oto.ini"), QString(), T("oto.ini (oto.ini);;INI (*.ini);;All Files (*)"));
     if (path.isEmpty()) return;
     if (m_playing) onStop(); else stopRenderThread();
 
@@ -48,11 +49,11 @@ void MainWindow::onLoadOtoIni() {
     m_synth.clearCache();
     refreshOtoList();
     refreshCrossfades();
-    statusBar()->showMessage(QString("Loaded %1 oto.ini entries").arg(m_voicebank.entries.size()));
+    statusBar()->showMessage(T("Loaded %1 oto.ini entries").arg(m_voicebank.entries.size()));
 }
 
 void MainWindow::onLoadVoicebankDir() {
-    const QString dir = QFileDialog::getExistingDirectory(this, "Select Voicebank Folder");
+    const QString dir = QFileDialog::getExistingDirectory(this, T("Select Voicebank Folder"));
     if (dir.isEmpty()) return;
     loadVoicebankDirectory(dir);
 }
@@ -79,7 +80,7 @@ void MainWindow::scanSingersFolder() {
 
     m_singerCombo->blockSignals(true);
     m_singerCombo->clear();
-    m_singerCombo->addItem("(Select Singer)", QString());
+    m_singerCombo->addItem(T("(Select Singer)"), QString());
     if (!singersDir.empty()) {
         std::vector<fs::path> dirs;
         for (const auto& entry : fs::directory_iterator(singersDir)) {
@@ -116,7 +117,7 @@ void MainWindow::loadVoicebankDirectory(const QString& dir) {
     m_settings.save();
     refreshOtoList();
     refreshCrossfades();
-    statusBar()->showMessage(QString("Voicebank '%1' loaded (%2 entries)")
+    statusBar()->showMessage(T("Voicebank '%1' loaded (%2 entries)")
                                  .arg(QString::fromStdString(m_voicebank.name))
                                  .arg(m_voicebank.entries.size()));
 }
@@ -209,9 +210,9 @@ void MainWindow::onOtoSaveRequested() {
     m_pianoRoll->update();
 
     if (allSaved) {
-        statusBar()->showMessage("Saved oto.ini and applied changes to voicebank and Piano Roll.");
+        statusBar()->showMessage(T("Saved oto.ini and applied changes to voicebank and Piano Roll."));
     } else {
-        QMessageBox::warning(this, "Save Error", "Could not write one or more oto.ini files.");
+        QMessageBox::warning(this, T("Save Error"), T("Could not write one or more oto.ini files."));
     }
 }
 
@@ -219,7 +220,7 @@ void MainWindow::openPrefixMapDialog() {
     if (m_playing) onStop(); else stopRenderThread();
     if (showPrefixMapDialog(this, m_voicebank, m_vbCache)) {
         m_synth.clearCache();
-        statusBar()->showMessage("Prefix map saved and applied.");
+        statusBar()->showMessage(T("Prefix map saved and applied."));
     }
 }
 

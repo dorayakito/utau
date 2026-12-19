@@ -1,5 +1,6 @@
 // PianoRollWidget: mouse, wheel and keyboard input.
 #include "ui/PianoRollWidget.hpp"
+#include "ui/Translator.hpp"
 #include "core/PitchCurve.hpp"
 #include <QScrollBar>
 
@@ -96,14 +97,14 @@ void PianoRollWidget::pressParamLane(QMouseEvent* event) {
 void PianoRollWidget::showCrossfadeMenu(int xfIdx, const QPoint& pos) {
     const int nextId = m_crossfades[static_cast<size_t>(xfIdx)].nextNoteId;
     QMenu menu(this);
-    menu.addAction("Reset Crossfade to oto.ini", [this, nextId]() {
+    menu.addAction(T("Reset Crossfade to oto.ini"), [this, nextId]() {
         if (auto* n = findNoteById(nextId)) {
             n->voiceOverlapOverrideMs.reset();
             emit notesChanged();
             update();
         }
     });
-    menu.addAction("Hard Cut (5 ms)", [this, nextId]() {
+    menu.addAction(T("Hard Cut (5 ms)"), [this, nextId]() {
         if (auto* n = findNoteById(nextId)) {
             n->voiceOverlapOverrideMs = 5.0;
             emit notesChanged();
@@ -139,13 +140,13 @@ void PianoRollWidget::showPitchPointMenu(core::Note& note, int ptIdx, const QPoi
         emit notesChanged();
         update();
     };
-    menu.addAction("Curve: S-Curve", [setCurve]() { setCurve(core::PitchCurveType::S); });
-    menu.addAction("Curve: Linear", [setCurve]() { setCurve(core::PitchCurveType::Linear); });
-    menu.addAction("Curve: R-Curve (Ease-Out)", [setCurve]() { setCurve(core::PitchCurveType::R); });
-    menu.addAction("Curve: J-Curve (Ease-In)", [setCurve]() { setCurve(core::PitchCurveType::J); });
+    menu.addAction(T("Curve: S-Curve"), [setCurve]() { setCurve(core::PitchCurveType::S); });
+    menu.addAction(T("Curve: Linear"), [setCurve]() { setCurve(core::PitchCurveType::Linear); });
+    menu.addAction(T("Curve: R-Curve (Ease-Out)"), [setCurve]() { setCurve(core::PitchCurveType::R); });
+    menu.addAction(T("Curve: J-Curve (Ease-In)"), [setCurve]() { setCurve(core::PitchCurveType::J); });
     if (n->pitchPoints.size() > 1) {
         menu.addSeparator();
-        menu.addAction("Delete Control Point", [this, n, ptIdx]() {
+        menu.addAction(T("Delete Control Point"), [this, n, ptIdx]() {
             n->pitchPoints.erase(n->pitchPoints.begin() + ptIdx);
             emit notesChanged();
             update();
@@ -157,7 +158,7 @@ void PianoRollWidget::showPitchPointMenu(core::Note& note, int ptIdx, const QPoi
 void PianoRollWidget::showNoteMenu(core::Note& note, const QPoint& pos) {
     core::Note* targetNote = &note;
     QMenu menu(this);
-    menu.addAction("Add Pitch Control Point Here", [this, targetNote, pos]() {
+    menu.addAction(T("Add Pitch Control Point Here"), [this, targetNote, pos]() {
         const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
         const double clickMs = (xToTick(pos.x()) - targetNote->startTick) * msPerTick;
         const double pitchOff = std::clamp(yToPitch(pos.y()) - targetNote->noteNum, -24.0, 24.0);
@@ -174,13 +175,13 @@ void PianoRollWidget::showNoteMenu(core::Note& note, const QPoint& pos) {
         emit notesChanged();
         update();
     });
-    menu.addAction("Reset Portamento", [this, targetNote]() {
+    menu.addAction(T("Reset Portamento"), [this, targetNote]() {
         targetNote->pitchPoints.clear();
         syncAutoMode2Connections();
         emit notesChanged();
         update();
     });
-    menu.addAction("Clear PitchBend (Mode1)", [this, targetNote]() {
+    menu.addAction(T("Clear PitchBend (Mode1)"), [this, targetNote]() {
         targetNote->pitchBend.clear();
         emit notesChanged();
         update();
@@ -209,7 +210,7 @@ void PianoRollWidget::beginDrawPitch(QMouseEvent* event) {
     // Free draw: the stroke is not tied to one note, it can cross notes and start in a rest.
     m_dragMode = DragMode::DrawPitch;
     m_dragNoteId = targetId;
-    m_lastPitchTick = -1;
+    m_lastPitchTick = -1.0;
     m_dragModified = false;
     if (targetId >= 0) emit noteSelected(targetId);
     mouseMoveEvent(event);
@@ -305,19 +306,13 @@ core::Note* PianoRollWidget::pitchBendOwnerAt(int tick) {
     return inside ? inside : (next ? next : prev);
 }
 
-void PianoRollWidget::writePitchBendSample(core::Note& n, double localMs, double cents) {
-    auto& pb = n.pitchBend;
-    if (pb.empty()) {
-        n.pbStartMs = std::floor(localMs / 5.0) * 5.0;
+void PianoRollWidget::strokePitch(double tick0, double v0, double tick1, double v1,
+                                  core::PitchStroke::Value kind) {
+    const auto byStart = [](const core::Note& a, const core::Note& b) { return a.startTick < b.startTick; };
+    if (!std::is_sorted(m_notes.begin(), m_notes.end(), byStart)) {
+        std::stable_sort(m_notes.begin(), m_notes.end(), byStart);
     }
-    if (localMs < n.pbStartMs) {
-        const int shift = static_cast<int>(std::ceil((n.pbStartMs - localMs) / 5.0));
-        pb.insert(pb.begin(), static_cast<size_t>(shift), 0.0);
-        n.pbStartMs -= shift * 5.0;
-    }
-    const size_t idx = static_cast<size_t>(std::max(0.0, std::floor((localMs - n.pbStartMs) / 5.0)));
-    if (pb.size() <= idx) pb.resize(idx + 1, 0.0);
-    pb[idx] = cents;
+    m_pitchStroke.draw(m_notes, ticksToMs(tick0), v0, ticksToMs(tick1), v1, m_tempo, m_mode2, kind);
 }
 
 void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
@@ -373,12 +368,13 @@ void PianoRollWidget::mouseMoveEvent(QMouseEvent* event) {
 
 void PianoRollWidget::endStaleDrag() {
     // The button was released outside the widget: finish the drag without a release event.
+    m_pitchStroke.finish(m_notes, m_tempo, m_mode2);
     const bool wasModified = m_dragModified;
     m_dragMode = DragMode::None;
     m_dragNoteId = -1;
     m_dragPointIdx = -1;
     m_dragCrossfadeIdx = -1;
-    m_lastPitchTick = -1;
+    m_lastPitchTick = -1.0;
     m_dragModified = false;
     setCursor(m_tool == EditTool::Select ? Qt::ArrowCursor : Qt::CrossCursor);
     if (wasModified) emit notesChanged();
@@ -425,27 +421,14 @@ void PianoRollWidget::dragParamLane(const QPoint& pos) {
     const int gridBottom = viewportHeight() - kParamLaneHeight;
     const int clickTick = xToTick(pos.x());
     if (m_paramMode == ParamMode::PitchBend) {
-        const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
         const int midY = gridBottom + kParamLaneHeight / 2;
         const double norm = std::clamp(static_cast<double>(midY - pos.y()) / (kParamLaneHeight * 0.44), -1.0, 1.0);
         const double cents = norm * 1200.0;
-        // Mouse events arrive far apart: fill every tick between the previous event and this one,
-        // interpolating the value, so the stroke leaves no gaps (gaps read as 0 and look jagged).
         if (m_lastParamTick < 0) {
             m_lastParamTick = clickTick;
             m_lastParamVal = cents;
         }
-        const int from = m_lastParamTick;
-        const int span = std::abs(clickTick - from);
-        const int step = (clickTick >= from) ? 1 : -1;
-        for (int k = 0; k <= span; ++k) {
-            const int cur = from + step * k;
-            const double t = span > 0 ? static_cast<double>(k) / span : 1.0;
-            core::Note* owner = pitchBendOwnerAt(cur);
-            if (!owner) continue;
-            writePitchBendSample(*owner, (cur - owner->startTick) * msPerTick,
-                                 m_lastParamVal + (cents - m_lastParamVal) * t);
-        }
+        strokePitch(m_lastParamTick, m_lastParamVal, clickTick, cents, core::PitchStroke::Value::BendCents);
         m_lastParamTick = clickTick;
         m_lastParamVal = cents;
         m_dragModified = true;
@@ -506,28 +489,15 @@ void PianoRollWidget::dragParamLane(const QPoint& pos) {
 }
 
 void PianoRollWidget::dragFreePitch(const QPoint& pos) {
-    // Free pitch draw: samples go to whichever note owns each tick, so a stroke crosses notes.
-    // Between mouse events, every tick is filled, interpolating the absolute pitch.
-    const int tick = xToTick(pos.x());
+    // Free pitch draw: the line follows the pointer whichever note owns each instant, so a stroke
+    // crosses notes (and the glides between them) without a break.
+    const double tick = xToTickF(pos.x());
     const double midi = yToPitch(pos.y());
-    if (m_lastPitchTick < 0) {
+    if (m_lastPitchTick < 0.0) {
         m_lastPitchTick = tick;
         m_lastPitchMidi = midi;
     }
-    const int from = m_lastPitchTick;
-    const int span = std::abs(tick - from);
-    const int step = (tick >= from) ? 1 : -1;
-    const double msPerTick = 60000.0 / (std::max(20.0, m_tempo) * core::kTicksPerBeat);
-    for (int k = 0; k <= span; ++k) {
-        const int cur = from + step * k;
-        const double t = span > 0 ? static_cast<double>(k) / span : 1.0;
-        const double m = m_lastPitchMidi + (midi - m_lastPitchMidi) * t;
-        core::Note* owner = pitchBendOwnerAt(cur);
-        if (!owner) continue;
-        const double localMs = (cur - owner->startTick) * msPerTick;
-        const double cents = std::clamp((m - owner->noteNum) * 100.0, -2400.0, 2400.0);
-        writePitchBendSample(*owner, localMs, cents);
-    }
+    strokePitch(m_lastPitchTick, m_lastPitchMidi, tick, midi, core::PitchStroke::Value::MidiPitch);
     m_lastPitchTick = tick;
     m_lastPitchMidi = midi;
     m_dragModified = true;
@@ -603,12 +573,13 @@ void PianoRollWidget::mouseReleaseEvent(QMouseEvent* /*event*/) {
         }
     }
     if (m_dragMode != DragMode::None) {
+        m_pitchStroke.finish(m_notes, m_tempo, m_mode2);
         const bool wasModified = m_dragModified;
         m_dragMode = DragMode::None;
         m_dragNoteId = -1;
         m_dragPointIdx = -1;
         m_dragCrossfadeIdx = -1;
-        m_lastPitchTick = -1;
+        m_lastPitchTick = -1.0;
         m_dragModified = false;
         if (wasModified) {
             syncAutoMode2Connections();

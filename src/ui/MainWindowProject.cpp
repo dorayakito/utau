@@ -1,4 +1,5 @@
 #include "ui/MainWindow.hpp"
+#include "ui/Translator.hpp"
 #include "core/TempFiles.hpp"
 
 #include "core/UstxParser.hpp"
@@ -76,14 +77,14 @@ void MainWindow::updateWindowTitle() {
     const QString fileLabel = m_currentUstPath.isEmpty()
         ? "Untitled"
         : QFileInfo(m_currentUstPath).fileName();
-    setWindowTitle(QString("%1%2 - UTAU-RT").arg(m_isDirty ? "*" : "").arg(fileLabel));
+    setWindowTitle(T("%1%2 - UTAU-RT").arg(m_isDirty ? "*" : "").arg(fileLabel));
 }
 
 void MainWindow::refreshRecentMenu() {
     if (!m_recentMenu) return;
     m_recentMenu->clear();
     if (m_settings.recentProjects.isEmpty()) {
-        auto* emptyAct = m_recentMenu->addAction("(No recent projects)");
+        auto* emptyAct = m_recentMenu->addAction(T("(No recent projects)"));
         emptyAct->setEnabled(false);
         return;
     }
@@ -95,7 +96,7 @@ void MainWindow::refreshRecentMenu() {
         });
     }
     m_recentMenu->addSeparator();
-    m_recentMenu->addAction("Clear Recent Projects", this, [this]() {
+    m_recentMenu->addAction(T("Clear Recent Projects"), this, [this]() {
         m_settings.recentProjects.clear();
         m_settings.save();
         refreshRecentMenu();
@@ -105,8 +106,8 @@ void MainWindow::refreshRecentMenu() {
 bool MainWindow::maybeSaveChanges() {
     if (!m_isDirty) return true;
     const auto res = QMessageBox::question(
-        this, "Unsaved Changes",
-        "The current project has unsaved changes. Save before continuing?",
+        this, T("Unsaved Changes"),
+        T("The current project has unsaved changes. Save before continuing?"),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     if (res == QMessageBox::Cancel) return false;
     if (res == QMessageBox::Save) {
@@ -185,7 +186,7 @@ void MainWindow::onNewProject() {
     applyProjectToUi();
     resetHistory();
     setDirty(false);
-    statusBar()->showMessage("New project created.");
+    statusBar()->showMessage(T("New project created."));
 }
 
 // Automation curves live beside the .ust in "<name>.ust.curves.json". UST has no field for them,
@@ -258,7 +259,7 @@ void readCurveSidecar(const QString& ustPath, core::Project& project) {
 
 void MainWindow::onOpenUst() {
     if (!maybeSaveChanges()) return;
-    const QString path = QFileDialog::getOpenFileName(this, "Open .ust File", QString(), "UTAU Sequence (*.ust);;All Files (*)");
+    const QString path = QFileDialog::getOpenFileName(this, T("Open .ust File"), QString(), T("UTAU Sequence (*.ust);;All Files (*)"));
     if (!path.isEmpty()) {
         openUstPath(path);
     }
@@ -266,14 +267,14 @@ void MainWindow::onOpenUst() {
 
 void MainWindow::onImportUstx() {
     if (!maybeSaveChanges()) return;
-    const QString path = QFileDialog::getOpenFileName(this, "Import OpenUtau Project", QString(),
-                                                      "OpenUtau Project (*.ustx);;All Files (*)");
+    const QString path = QFileDialog::getOpenFileName(this, T("Import OpenUtau Project"), QString(),
+                                                      T("OpenUtau Project (*.ustx);;All Files (*)"));
     if (path.isEmpty()) return;
 
     core::UstxImportResult result;
     std::string error;
     if (!core::loadUstxFile(path.toStdString(), result, error)) {
-        QMessageBox::warning(this, "Import Failed", QString::fromStdString(error));
+        QMessageBox::warning(this, T("Import Failed"), QString::fromStdString(error));
         return;
     }
 
@@ -288,15 +289,15 @@ void MainWindow::onImportUstx() {
     if (!result.warnings.empty()) {
         QStringList lines;
         for (const auto& w : result.warnings) lines << QString::fromStdString(w);
-        QMessageBox::information(this, "Imported with notes",
-                                 "Some features were not imported:\n\n- " + lines.join("\n- "));
+        QMessageBox::information(this, T("Imported with notes"),
+                                 T("Some features were not imported:\n\n- ") + lines.join("\n- "));
     }
-    statusBar()->showMessage(QString("Imported %1").arg(path));
+    statusBar()->showMessage(T("Imported %1").arg(path));
 }
 
 void MainWindow::openUstPath(const QString& path) {
     if (!QFileInfo::exists(path)) {
-        QMessageBox::warning(this, "File Not Found", QString("Could not find '%1'.").arg(path));
+        QMessageBox::warning(this, T("File Not Found"), T("Could not find '%1'.").arg(path));
         m_settings.recentProjects.removeAll(path);
         m_settings.save();
         refreshRecentMenu();
@@ -316,7 +317,7 @@ void MainWindow::openUstPath(const QString& path) {
     setDirty(false);
     size_t totalNotes = 0;
     for (const auto& t : m_project.tracks) totalNotes += t.notes.size();
-    statusBar()->showMessage(QString("Loaded %1 (%2 notes, %3 layers)")
+    statusBar()->showMessage(T("Loaded %1 (%2 notes, %3 layers)")
                                  .arg(path).arg(totalNotes).arg(m_project.tracks.size()));
 }
 
@@ -337,12 +338,12 @@ void MainWindow::onAutosave() {
     const QString base = m_currentUstPath.isEmpty() ? QString("Untitled") : QFileInfo(m_currentUstPath).completeBaseName();
     const QString path = dir + "/" + base + ".recovery.ust";
     if (core::saveUstFile(path.toStdString(), m_project)) {
-        statusBar()->showMessage(QString("Recovery copy saved: %1").arg(path), 3000);
+        statusBar()->showMessage(T("Recovery copy saved: %1").arg(path), 3000);
     }
 }
 
 void MainWindow::onSaveUstAs() {
-    const QString path = QFileDialog::getSaveFileName(this, "Save .ust File", "project.ust", "UTAU Sequence (*.ust)");
+    const QString path = QFileDialog::getSaveFileName(this, T("Save .ust File"), "project.ust", T("UTAU Sequence (*.ust)"));
     if (!path.isEmpty()) {
         saveUstToPath(path);
     }
@@ -357,15 +358,15 @@ bool MainWindow::saveUstToPath(const QString& path) {
         m_settings.save();
         refreshRecentMenu();
         setDirty(false);
-        statusBar()->showMessage(QString("Project saved to %1").arg(path));
+        statusBar()->showMessage(T("Project saved to %1").arg(path));
         return true;
     }
-    QMessageBox::warning(this, "Save Error", "Could not write the .ust file.");
+    QMessageBox::warning(this, T("Save Error"), T("Could not write the .ust file."));
     return false;
 }
 
 void MainWindow::onExportWav() {
-    const QString path = QFileDialog::getSaveFileName(this, "Export WAV", "output.wav", "WAV Audio (*.wav)");
+    const QString path = QFileDialog::getSaveFileName(this, T("Export WAV"), "output.wav", T("WAV Audio (*.wav)"));
     if (path.isEmpty()) return;
 
     onStop();
@@ -381,7 +382,7 @@ void MainWindow::onExportWav() {
         rendered = m_synth.renderProject(projSnap, m_vbCache, 0, &m_renderProgress);
         finished.store(true, std::memory_order_release);
     });
-    statusBar()->showMessage("Exporting WAV...");
+    statusBar()->showMessage(T("Exporting WAV..."));
     while (!finished.load(std::memory_order_acquire)) {
         updateRenderProgress();
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents, 16);
@@ -392,9 +393,9 @@ void MainWindow::onExportWav() {
 
     std::string err;
     if (core::saveWavFile16(path.toStdString(), rendered.sampleRate, rendered.samples, &err, rendered.channels)) {
-        statusBar()->showMessage(QString("Audio exported to %1").arg(path));
+        statusBar()->showMessage(T("Audio exported to %1").arg(path));
     } else {
-        QMessageBox::warning(this, "WAV Export Error", QString::fromStdString(err));
+        QMessageBox::warning(this, T("WAV Export Error"), QString::fromStdString(err));
     }
 }
 
@@ -415,7 +416,7 @@ void MainWindow::onUndo() {
     core::Project prev = std::move(m_undoStack.back());
     m_undoStack.pop_back();
     restoreHistoryState(std::move(prev));
-    statusBar()->showMessage("Undo.");
+    statusBar()->showMessage(T("Undo."));
 }
 
 void MainWindow::onRedo() {
@@ -425,7 +426,7 @@ void MainWindow::onRedo() {
     core::Project next = std::move(m_redoStack.back());
     m_redoStack.pop_back();
     restoreHistoryState(std::move(next));
-    statusBar()->showMessage("Redo.");
+    statusBar()->showMessage(T("Redo."));
 }
 
 namespace {
@@ -454,7 +455,7 @@ void MainWindow::clearAllCaches() {
     lt_cache_clear_disk();
     std::error_code ec;
     std::filesystem::remove_all(pluginCacheDir(), ec);
-    statusBar()->showMessage(QString("Cache cleared (%1 MB freed). Notes will be re-analyzed on the next render.")
+    statusBar()->showMessage(T("Cache cleared (%1 MB freed). Notes will be re-analyzed on the next render.")
                                  .arg(mb, 0, 'f', 1), 6000);
 }
 
