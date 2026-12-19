@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Scratch files exchanged with external programs (resamplers, wavtools, plugins). They live in a
 // private directory so other users of the machine cannot predict, pre-create or read them.

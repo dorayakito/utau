@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Modified in 2026 for UTAU-RT: in-memory port, see NOTICE.md.
 // macres, in memory. Copyright (C) 2017-2021 titinko; from tn_fnds and WORLD 0.0.4 (M. Morise).
 // GPL-3.0; see LICENSE.
 //

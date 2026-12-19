@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 // Request handling shared by the in-process resamplers (Resampler.cpp, ClassicResamplers.cpp).

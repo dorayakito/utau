@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // UI translations: English source text -> Portuguese (Brazil) / Japanese, from tables built
 // into the executable (resources/i18n/<lang>.tsv). No Qt Linguist tools are needed.

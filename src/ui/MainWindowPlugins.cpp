@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 // MainWindow: UTAU plugin menu and execution.
 #include "ui/MainWindow.hpp"
 #include "ui/Translator.hpp"

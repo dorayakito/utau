@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "audio/VoicebankCache.hpp"
 #include "core/Encoding.hpp"
 #include "core/JapanesePhonemizer.hpp"

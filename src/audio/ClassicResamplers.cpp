@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Adapters for the classic engines in src/classic (world4utau and macres).
 #include "audio/DspUtils.hpp"
 #include "audio/RateConverter.hpp"

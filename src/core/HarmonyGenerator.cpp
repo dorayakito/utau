@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 // C++ port of HarmGenEdit from UtauV (MIT License, Copyright (c) 2014 StAkira and the
 // OpenUtau / UtauV contributors). See HarmonyGenerator.hpp.
 

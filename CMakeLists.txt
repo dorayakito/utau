@@ -287,6 +287,10 @@ add_test(NAME TainahTiming COMMAND tainah_timing_test)
 # Install
 # ---------------------------------------------------------------------------
 install(TARGETS utau-rt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt)
+install(FILES ${yaml-cpp_SOURCE_DIR}/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/yaml-cpp)
 install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/LICENSE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah/NOTICE.md
@@ -295,7 +299,7 @@ install(FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/classic/LICENSE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/classic/NOTICE.md
     DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/classic)
-foreach(lib libpyin libgvps r8brain)
+foreach(lib libpyin libgvps onnxruntime r8brain utauv)
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/${lib}/LICENSE
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/utau-rt/${lib})
 endforeach()

@@ -28,11 +28,19 @@
   - Stereo playback via `miniaudio` (PulseAudio / PipeWire / ALSA) and 16-bit mono/stereo WAV export.
   - The **Tainah** resampler (WORLD-based) is built into UTAU-RT and runs in-process, with no external binary or library. The classic **world4utau (w4u)** and **macres** resamplers are built in the same way: they run in memory, in parallel, and write no analysis files next to the voicebank. A built-in **TD-PSOLA** resampler is also available. **wavtool-yawu** is the default wavtool. External classic UTAU resamplers and wavtools are also supported.
   - Rendered notes are cached in memory (LRU with a size budget) and voice analysis is cached on disk under `~/.cache/utau-rt`, with a size cap.
+  - Recordings at other sample rates are converted with **r8brain** (band-limited, no aliasing).
+- **Tools and optional features:**
+  - **Features** window: installs optional tools on demand, with checksums verified. Nothing is downloaded unless you ask for it.
+  - **AutoPitch:** a neural model draws a natural pitch curve over the notes. A preview dialog with presets lets you tone it down before applying it.
+  - **Harmony Generator:** detects the key and chords of a layer and writes harmony voices as new layers.
+- **Themes and languages:** piano roll color themes compatible with UTAU Colours and legacy `setting.ini`, and an interface in English, Brazilian Portuguese and Japanese.
 - **Settings in tabs:**
-  - **Engine:** resampler, F0 method, wavtool, PSOLA maximum stretch (longer notes fall back to Tainah), minimum automatic crossfade, memory and disk cache limits.
+  - **Appearance:** language and color theme.
+  - **Rendering:** resampler, F0 method, wavtool, PSOLA maximum stretch (longer notes fall back to Tainah), minimum automatic crossfade.
   - **Audio:** output device and playback pre-buffer.
   - **Editor:** default tempo and flags, audition on click, undo history depth, autosave interval.
   - **Paths:** singers folder.
+  - **Advanced:** memory and disk cache limits.
 
 ## Security
 
@@ -54,7 +62,13 @@
 
 The first layer is written as a classic UTAU track, so classic UTAU can still open the file. Extra layers and per-layer settings come after the first `[#TRACKEND]` as `[#UTAURT_TRACK]` sections (`Index`, `Name`, `Flags`, `Volume`, `Pan`, `Color`, `Opacity`, `Muted`, `Solo`, `Visible`), each followed by that layer's notes and its own `[#TRACKEND]`. A single-layer project with default settings is saved as a plain classic `.ust`.
 
-## Credits & Licenses
+## License
+
+UTAU-RT is free software: its own code is under the **GNU General Public License, version 3 or (at your option) any later version** (`GPL-3.0-or-later`). The full text is in [`LICENSE`](LICENSE). It comes with absolutely no warranty.
+
+The program as a whole is distributed under the **GPL, version 3**, because it includes world4utau and macres. Third-party parts keep their own licenses, listed below; each source file names its license in an SPDX line or in its own header. Songs you make with UTAU-RT are yours: the license does not apply to them. Voicebanks have their own terms.
+
+## Credits & Third-Party Licenses
 
 - **Tainah** by Studio Pomar (LGPL-3.0-or-later), built in natively: https://github.com/studiopomar/Tainah-rt
 - **WORLD** by M. Morise (modified BSD): https://github.com/mmorise/World
@@ -65,7 +79,9 @@ The first layer is written as a classic UTAU track, so classic UTAU can still op
 - **wavtool-yawu** by StarBrilliant / m13253 (`Copyright (C) 2015 StarBrilliant`, LGPL-3.0, see `third_party/wavtool-yawu/COPYING`): https://github.com/m13253/wavtool-yawu
 - **miniaudio** by David Reid / mackron (MIT-0 / Unlicense): https://github.com/mackron/miniaudio
 - **yaml-cpp** by Jesse Beder (MIT), fetched at build time for `.ustx` import: https://github.com/jbeder/yaml-cpp
+- **UtauV** / **OpenUtau** (MIT, Copyright (c) 2014 StAkira, see `third_party/utauv/LICENSE`): the harmony generator and the AutoPitch pipeline are ported from it: https://github.com/emeraldsingers/UtauV
+- **ONNX Runtime** by Microsoft (MIT): only its headers are included; the library is downloaded with AutoPitch: https://github.com/microsoft/onnxruntime
+- **AutoPitch Curve** model by asoqwer: not included, downloaded on request; its author states no license: https://github.com/emeraldsingers/UtauV_Packages
+- **UTAU Colours 2023** by HowlingFoxRouko, based on **utaucolors** by Ameya-P (theme file format only): https://github.com/HowlingFoxRouko/UtauColours2023
 - **Qt 6** by The Qt Company (LGPL-3.0 / GPL-3.0): https://www.qt.io/
 - **UTAU** by Ameya/Ayame (classic `.ust` / `oto.ini` / plugin format inspiration): https://utau2008.xrea.jp/
-
-Because world4utau and macres are GPL-3.0, a build of UTAU-RT that includes them can only be distributed under the GPL-3.0, with its source code.

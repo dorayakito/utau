@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later AND LGPL-3.0-or-later
 /*
  * Built-in native wavtool based on wavtool-yawu:
  *   Copyright (C) 2015 StarBrilliant <m13253@hotmail.com>

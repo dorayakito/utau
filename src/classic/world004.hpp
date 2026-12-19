@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Modified in 2026 for UTAU-RT: in-memory port, see NOTICE.md.
 // Analysis shared by the two engines that descend from WORLD 0.0.4 (M. Morise, 2010-2011).
 // Ported from world4utau (Ameya) and macres (titinko, from tn_fnds). GPL-3.0; see LICENSE.
 #pragma once

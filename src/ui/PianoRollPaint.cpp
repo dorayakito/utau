@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 // PianoRollWidget: painting (grid, keyboard, notes, pitch curves, parameter lanes).
 #include "ui/PianoRollWidget.hpp"
 #include "ui/Translator.hpp"

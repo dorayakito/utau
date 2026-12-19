@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 // PianoRollWidget: crossfades and envelope editing.
 #include "ui/PianoRollWidget.hpp"
 #include "ui/Translator.hpp"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Modified in 2026 for UTAU-RT: in-memory port, see NOTICE.md.
 // world4utau, in memory. Copyright (C) 2011 Ameya; WORLD 0.0.4 (C) M. Morise. GPL-3.0; see LICENSE.
 //
 // Differences from the program: spectra are computed for the frames a note uses instead of for the

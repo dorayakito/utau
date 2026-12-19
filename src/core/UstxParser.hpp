@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Import of OpenUtau projects (.ustx, YAML). Notes, parts, the first tempo, pitch points (as
 // Mode2 points) and note vibrato are imported; tempo changes, tuning, expression curves and the

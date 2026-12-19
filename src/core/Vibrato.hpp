@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Note vibrato: pitch and volume of the vibrato curve, following OpenUtau's UVibrato so that
 // values carry over between the two programs. All "pct" fields are percentages as in the UI.

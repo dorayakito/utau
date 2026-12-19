@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // "Colors" tab of the settings: piano roll themes in the legacy UTAU / UTAU Colours format.
 

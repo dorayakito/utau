@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/MainWindow.hpp"
 #include "ui/Translator.hpp"
 #include "core/PitchCurve.hpp"
@@ -245,6 +247,9 @@ void MainWindow::buildHelpMenu() {
             T("<p><b>UTAU-RT 0.1.0</b></p>"
             "<p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, "
             "faithful to the classic legacy UTAU workflow and interface.</p>"
+            "<p>Copyright © 2026 VictorSviartkliff. Free software, distributed under the "
+            "<a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GNU General Public License, version 3</a>, "
+            "with absolutely no warranty.</p>"
             "<p><b>Credits &amp; Third-Party Libraries:</b><br>"
             "• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): "
             "<a href=\"https://github.com/studiopomar/Tainah-rt\">github.com/studiopomar/Tainah-rt</a><br>"

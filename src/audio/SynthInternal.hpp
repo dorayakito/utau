@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Internal pieces of the synthesis engine shared between SynthEngine.cpp (rendering),
 // SynthSchedule.cpp (note timing) and SynthFallback.cpp (built-in vowel). Not a public API.

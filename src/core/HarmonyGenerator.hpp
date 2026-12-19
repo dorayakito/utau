@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 #pragma once
 
 // Harmony generator: detects the key and the chords under a melody and writes extra voices.

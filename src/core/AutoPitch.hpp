@@ -1,3 +1,5 @@
+// Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 #pragma once
 
 // AutoPitch Curve: a neural model predicts a natural pitch deviation curve (PITD, cents)

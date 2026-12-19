@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Modified in 2026 for UTAU-RT: in-memory port, see NOTICE.md.
 // DIO, pulse location and helpers of WORLD 0.0.4. Copyright (C) 2010-2011 M. Morise; changes by
 // Ameya (world4utau), tn_fnds and titinko (macres). GPL-3.0; see LICENSE.
 #include "world004.hpp"
