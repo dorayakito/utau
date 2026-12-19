@@ -35,7 +35,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network OpenGL OpenGLWidgets)
 include(GNUInstallDirs)
 
 # ---------------------------------------------------------------------------
@@ -259,29 +259,32 @@ target_link_options(utau-rt PRIVATE
     $<$<NOT:$<CONFIG:Debug>>:-Wl,--gc-sections -Wl,-O1 -s>
 )
 
-enable_testing()
+# The tests are kept out of the repository; they are built only where the folder exists.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/CoreTests.cpp)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    enable_testing()
 
-add_executable(utau_core_tests
-    tests/CoreTests.cpp
-)
+    add_executable(utau_core_tests
+        tests/CoreTests.cpp
+    )
 
-target_link_libraries(utau_core_tests PRIVATE
-    utau_core
-    utau_audio
-    Qt6::Core
-    Qt6::Test
-)
+    target_link_libraries(utau_core_tests PRIVATE
+        utau_core
+        utau_audio
+        Qt6::Core
+        Qt6::Test
+    )
 
+    add_test(NAME CoreTests COMMAND utau_core_tests)
 
-add_test(NAME CoreTests COMMAND utau_core_tests)
+    add_executable(tainah_abi_test tests/tainah/tainah_abi_test.cpp)
+    target_link_libraries(tainah_abi_test PRIVATE tainah_engine Threads::Threads)
+    add_test(NAME TainahAbi COMMAND tainah_abi_test)
 
-add_executable(tainah_abi_test tests/tainah/tainah_abi_test.cpp)
-target_link_libraries(tainah_abi_test PRIVATE tainah_engine Threads::Threads)
-add_test(NAME TainahAbi COMMAND tainah_abi_test)
-
-add_executable(tainah_timing_test tests/tainah/tainah_timing_test.cpp)
-target_include_directories(tainah_timing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah)
-add_test(NAME TainahTiming COMMAND tainah_timing_test)
+    add_executable(tainah_timing_test tests/tainah/tainah_timing_test.cpp)
+    target_include_directories(tainah_timing_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/tainah)
+    add_test(NAME TainahTiming COMMAND tainah_timing_test)
+endif()
 
 # ---------------------------------------------------------------------------
 # Install

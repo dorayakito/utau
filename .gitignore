@@ -11,3 +11,6 @@ compile_commands.json
 
 # Third-party voicebanks (no redistribution license; keep local only)
 /cantores/
+
+# Development tests (local only; they depend on local voicebanks)
+/tests/

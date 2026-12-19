@@ -56,7 +56,6 @@
 - `src/classic/`: world4utau and macres, ported from WORLD 0.0.4 as the `classic_engines` static library (GPL-3.0). The analysis they share is in `world004.cpp`.
 - `src/audio/`: `SynthEngine` (multitrack stereo mixing and note cache; note scheduling and pitch curves in `SynthSchedule.cpp`, fallback vowel synthesis in `SynthFallback.cpp`), `VoicebankCache`, `Resampler` (`Tainah-rt` / world4utau / macres / TD-PSOLA / external), `Wavtool` (`wavtool-yawu` / external), and `AudioPlayer` (`miniaudio`).
 - `src/ui/`: `MainWindow` (split into `MainWindow.cpp` core/editing, `MainWindowSetup.cpp` menus/toolbar/layout, `MainWindowLayers.cpp` layers panel, `MainWindowProject.cpp` file I/O and undo history, `MainWindowVoicebank.cpp` voicebank and oto, `MainWindowPlugins.cpp` UTAU plugins), `PianoRollWidget` (split into `PianoRollPaint.cpp` drawing, `PianoRollInput.cpp` mouse/keyboard, `PianoRollEnvelope.cpp` crossfades and envelopes), `OtoEditorWidget`, `SettingsDialog`, and `VoicebankDialogs`.
-- `tests/`: Qt Test suites (`ctest`), covering parsers, rendering, timing and the security checks above.
 
 ### Multitrack `.ust` layout
 

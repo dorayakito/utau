@@ -15,4 +15,4 @@ external executable, shared library or download is involved.
   state is per thread, so there is no global WORLD lock); the analysis caches are
   bounded (memory LRU by bytes, disk capped at 2 GB) and `lt_cache_disk_usage` /
   `lt_cache_clear_disk` back Tools > Clear Cache
-- `Tainah.yaml` documents the engine flags. The ABI and timing tests live in `tests/tainah/`.
+- `Tainah.yaml` documents the engine flags.
