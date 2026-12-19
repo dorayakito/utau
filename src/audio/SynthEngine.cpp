@@ -63,6 +63,46 @@ std::string makeCacheKey(const std::string& resamplerName, const ResampleRequest
     return os.str();
 }
 
+/// Automation curve of an item, on its first note's timeline: that note's own curve, or, when "+"
+/// notes extend it with other values, all of them in sequence with short ramps in between.
+std::vector<core::ValuePoint> itemCurve(const std::vector<core::Note>& sorted, const ScheduledNote& s,
+                                        std::vector<core::ValuePoint> core::Note::*curve, int core::Note::*value) {
+    const core::Note& head = sorted[s.origIdx];
+    const bool uniform = std::all_of(s.tied.begin(), s.tied.end(), [&](const TiedPart& t) {
+        return (head.*curve).empty() && (sorted[t.origIdx].*curve).empty() && sorted[t.origIdx].*value == head.*value;
+    });
+    if (uniform) return head.*curve;
+
+    constexpr double kHalfRampMs = 10.0;
+    std::vector<core::ValuePoint> out;
+    for (size_t j = 0; j <= s.tied.size(); ++j) {
+        const core::Note& n = j == 0 ? head : sorted[s.tied[j - 1].origIdx];
+        const double begin = j == 0 ? 0.0 : (s.tied[j - 1].nominalStartSec - s.nominalStartSec) * 1000.0;
+        const double end = j < s.tied.size() ? (s.tied[j].nominalStartSec - s.nominalStartSec) * 1000.0 : s.durSec * 1000.0;
+        const double ramp = std::clamp((end - begin) / 4.0, 0.0, kHalfRampMs);
+        const double lo = begin + (j > 0 ? ramp : 0.0);
+        const double hi = std::max(lo, end - (j < s.tied.size() ? ramp : 0.0));
+        const auto& pts = n.*curve;
+        out.push_back({lo, pts.empty() ? static_cast<double>(n.*value) : pts.front().value});
+        for (const auto& pt : pts) out.push_back({std::clamp(begin + pt.offsetMs, lo, hi), pt.value});
+        out.push_back({hi, pts.empty() ? static_cast<double>(n.*value) : pts.back().value});
+    }
+    return out;
+}
+
+/// Envelope of an item: the attack of its first note and the release of its last one.
+core::Envelope itemEnvelope(const std::vector<core::Note>& sorted, const ScheduledNote& s) {
+    core::Envelope env = sorted[s.origIdx].envelope;
+    if (!s.tied.empty()) {
+        const core::Envelope& last = sorted[s.tied.back().origIdx].envelope;
+        env.p3 = last.p3;
+        env.v3 = last.v3;
+        env.p4 = last.p4;
+        env.v4 = last.v4;
+    }
+    return env;
+}
+
 } // namespace
 
 SynthEngine::SynthEngine()
@@ -337,8 +377,8 @@ RenderResult SynthEngine::renderTrack(
         req.velocity = note.velocity;
         req.intensity = note.intensity;
         req.modulation = note.modulation;
-        req.intensityCurve = note.intensityCurve;
-        req.modulationCurve = note.modulationCurve;
+        req.intensityCurve = itemCurve(sorted, s, &core::Note::intensityCurve, &core::Note::intensity);
+        req.modulationCurve = itemCurve(sorted, s, &core::Note::modulationCurve, &core::Note::modulation);
         // Request time 0 is the item's actual start; note time 0 is its nominal start.
         req.curveOffsetMs = (s.actualStartSec - s.nominalStartSec) * 1000.0;
         req.flags = trackFlags + note.flags;
@@ -407,6 +447,40 @@ RenderResult SynthEngine::renderTrack(
         ~JoinWorkers() { stop = true; for (auto& w : t) w.join(); }
     } joinWorkers{workers, stopPrefetch};
 
+    // Audio of one request: from the cache, the prefetch of item `k`, or rendered here.
+    auto renderRequest = [&](const ResampleRequest& req, size_t k) {
+        std::vector<float> audio;
+        const std::string cacheKey = makeCacheKey(resamplerName(), req);
+        const bool wasCached = cachedNote(cacheKey, audio);
+        if (audio.empty() && k < prefetch.size() && prefetch[k].key == cacheKey) {
+            audio = prefetch[k].result.get();
+        }
+        if (audio.empty()) audio = m_resampler->resample(req);
+        if (!wasCached) {
+            if (!audio.empty()) {
+                std::lock_guard<std::mutex> lock(m_cacheMutex);
+                if (const auto old = m_noteCache.find(cacheKey); old != m_noteCache.end()) {
+                    m_noteCacheBytes -= old->second.size() * sizeof(float);
+                    m_noteCache.erase(old);
+                    m_noteCacheOrder.erase(std::find(m_noteCacheOrder.begin(), m_noteCacheOrder.end(), cacheKey));
+                }
+                m_noteCache.emplace(cacheKey, audio);
+                m_noteCacheOrder.push_back(cacheKey);
+                m_noteCacheBytes += audio.size() * sizeof(float);
+                // Evict least recently used notes until the byte budget holds; the newest note always stays.
+                while (m_noteCacheBytes > m_noteCacheLimitBytes && m_noteCacheOrder.size() > 1) {
+                    const std::string victim = m_noteCacheOrder.front();
+                    m_noteCacheOrder.pop_front();
+                    if (const auto v = m_noteCache.find(victim); v != m_noteCache.end()) {
+                        m_noteCacheBytes -= v->second.size() * sizeof(float);
+                        m_noteCache.erase(v);
+                    }
+                }
+            }
+        }
+        return audio;
+    };
+
     // Pass 2: Synthesis & Stitching
     size_t prevEndSample = 0;
     bool prevTailUnfaded = false;
@@ -445,32 +519,25 @@ RenderResult SynthEngine::renderTrack(
 
         if (!s.isFallback) {
             const ResampleRequest req = makeRequest(s, phaseMarginMs);
-            const std::string cacheKey = makeCacheKey(resamplerName(), req);
-            const bool wasCached = cachedNote(cacheKey, noteAudio);
-            if (noteAudio.empty() && k < prefetch.size() && prefetch[k].key == cacheKey) {
-                noteAudio = prefetch[k].result.get();
-            }
-            if (noteAudio.empty()) noteAudio = m_resampler->resample(req);
-            if (!wasCached) {
-                if (!noteAudio.empty()) {
-                    std::lock_guard<std::mutex> lock(m_cacheMutex);
-                    if (const auto old = m_noteCache.find(cacheKey); old != m_noteCache.end()) {
-                        m_noteCacheBytes -= old->second.size() * sizeof(float);
-                        m_noteCache.erase(old);
-                        m_noteCacheOrder.erase(std::find(m_noteCacheOrder.begin(), m_noteCacheOrder.end(), cacheKey));
-                    }
-                    m_noteCache.emplace(cacheKey, noteAudio);
-                    m_noteCacheOrder.push_back(cacheKey);
-                    m_noteCacheBytes += noteAudio.size() * sizeof(float);
-                    // Evict least recently used notes until the byte budget holds; the newest note always stays.
-                    while (m_noteCacheBytes > m_noteCacheLimitBytes && m_noteCacheOrder.size() > 1) {
-                        const std::string victim = m_noteCacheOrder.front();
-                        m_noteCacheOrder.pop_front();
-                        if (const auto v = m_noteCache.find(victim); v != m_noteCache.end()) {
-                            m_noteCacheBytes -= v->second.size() * sizeof(float);
-                            m_noteCache.erase(v);
-                        }
-                    }
+            noteAudio = renderRequest(req, k);
+
+            // A "+" with flags of its own: the same sound rendered with those flags, faded in where
+            // that note starts. Both versions share timing and pitch, so the voice never breaks.
+            const std::string* activeFlags = &note.flags;
+            std::vector<float> variant;
+            const size_t half = static_cast<size_t>(0.015 * res.sampleRate);
+            for (const TiedPart& t : s.tied) {
+                const std::string& partFlags = sorted[t.origIdx].flags;
+                if (partFlags == *activeFlags || noteAudio.empty()) continue;
+                activeFlags = &partFlags;
+                ResampleRequest partReq = req;
+                partReq.flags = trackFlags + partFlags;
+                variant = renderRequest(partReq, sched.size());
+                const size_t join = static_cast<size_t>(std::max(0.0, t.nominalStartSec - s.actualStartSec) * res.sampleRate);
+                const size_t from = join > half ? join - half : 0;
+                for (size_t i = from; i < std::min(noteAudio.size(), variant.size()); ++i) {
+                    const float w = std::min(1.0f, static_cast<float>(i - from) / static_cast<float>(2 * half));
+                    noteAudio[i] += (variant[i] - noteAudio[i]) * w;
                 }
             }
         }
@@ -481,12 +548,20 @@ RenderResult SynthEngine::renderTrack(
 
         // Vibrato volume (with volume link) is applied per sample here, after the cache, so the
         // cached render stays valid when only the vibrato settings change.
-        if (note.vibratoLengthPct > 0.0 && note.vibratoVolLinkPct != 0.0) {
-            const double noteDurSec = ticksToSeconds(note.lengthTicks, s.noteTempo);
-            const double offsetSec = s.actualStartSec - s.nominalStartSec;
+        for (size_t j = 0; j <= s.tied.size(); ++j) {
+            const core::Note& part = j == 0 ? note : sorted[s.tied[j - 1].origIdx];
+            if (part.vibratoLengthPct <= 0.0 || part.vibratoVolLinkPct == 0.0) continue;
+            const double partStartSec = j == 0 ? s.nominalStartSec : s.tied[j - 1].nominalStartSec;
+            const double noteDurSec = ticksToSeconds(part.lengthTicks, part.tempoOverride.value_or(project.tempo));
+            const double offsetSec = s.actualStartSec - partStartSec;
             const double rate = static_cast<double>(res.sampleRate);
-            for (size_t i = 0; i < noteAudio.size(); ++i) {
-                const double gain = core::evaluateVibrato(note, offsetSec + static_cast<double>(i) / rate, noteDurSec).gain;
+            const auto indexAt = [&](double sec) {
+                return std::min(noteAudio.size(), static_cast<size_t>(std::max(0.0, (sec - s.actualStartSec) * rate)));
+            };
+            const size_t begin = j == 0 ? 0 : indexAt(partStartSec);
+            const size_t end = j < s.tied.size() ? indexAt(s.tied[j].nominalStartSec) : noteAudio.size();
+            for (size_t i = begin; i < end; ++i) {
+                const double gain = core::evaluateVibrato(part, offsetSec + static_cast<double>(i) / rate, noteDurSec).gain;
                 noteAudio[i] = static_cast<float>(noteAudio[i] * gain);
             }
         }
@@ -532,7 +607,7 @@ RenderResult SynthEngine::renderTrack(
         seg.overlapSec = s.effOverlapSec;
         seg.targetF0Hz = midiToFreq(note.noteNum);
         seg.overlapF0Hz = midiToFreq(overlapPitch);
-        seg.envelope = note.envelope;
+        seg.envelope = itemEnvelope(sorted, s);
         seg.fadeOutTail = !s.hasNextOverlap;
 
         m_wavtool->appendSegment(res.samples, prevEndSample, res.sampleRate, seg);
@@ -576,9 +651,19 @@ std::vector<NoteTiming> SynthEngine::computeNoteTimings(const core::Project& pro
         t.actualEndSec = s.actualEndSec;
         t.preutterSec = s.preutterSec;
         t.explicitOverlap = s.overlapExplicit;
+        t.overlapSec = s.overlapSec;
+        t.stpExtraMs = s.stpExtraMs;
+        t.sampled = !s.isFallback;
+        if (t.sampled) {
+            t.alias = s.oto->alias;
+            t.wavFile = s.oto->wavFile;
+        }
+        for (const TiedPart& part : s.tied) t.tiedNoteIds.push_back(sorted[part.origIdx].id);
         if (k > 0 && sched[k - 1].hasNextOverlap) {
             t.crossfadeInSec = s.effOverlapSec;
-            t.prevNoteId = sorted[sched[k - 1].origIdx].id;
+            // With "+" notes the fade-out belongs to the last of them.
+            const ScheduledNote& p = sched[k - 1];
+            t.prevNoteId = sorted[p.tied.empty() ? p.origIdx : p.tied.back().origIdx].id;
         }
         out.push_back(t);
     }

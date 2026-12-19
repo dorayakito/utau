@@ -31,8 +31,6 @@ Apply Theme to UTAU setting.ini	Aplicar tema ao setting.ini do UTAU
 Apply to setting.ini	Aplicar ao setting.ini
 Theme "%1" written to %2.\nThe previous file was kept as %2.bak.	Tema "%1" gravado em %2.\nO arquivo anterior foi mantido como %2.bak.
 Ready. Engine: %1 | Press F1 for shortcuts.	Pronto. Motor: %1 | F1 mostra os atalhos.
-Auto crossfade (ACPT) applied to %1 transition(s).	Crossfade automático (ACPT) aplicado em %1 transição(ões).
-Envelopes reset to default.	Envelopes restaurados ao padrão.
 Settings saved. Resampler: %1 | Wavtool: %2	Configurações salvas. Resampler: %1 | Wavtool: %2
 No notes to play.	Nenhuma nota para tocar.
 Audio Error	Erro de áudio
@@ -127,7 +125,6 @@ Continuous Scroll	Rolagem contínua
 Off: scroll a page at a time	Desligado: rola uma página por vez
 &Tools	&Ferramentas
 &Settings...	&Configurações...
-Auto Crossfade (&ACPT)	Crossfade automático (&ACPT)
 Reset Envelopes	Restaurar envelopes
 Auto &Vibrato (Selected)	&Vibrato automático (selecionadas)
 Auto vibrato applied to selected notes.	Vibrato automático aplicado às notas selecionadas.
@@ -160,10 +157,6 @@ RESET	RESTAURAR
 Note Properties	Propriedades da nota
 Note:	Nota:
 Len:	Dur:
-Depth:	Profundidade:
-Period:	Período:
-Phase:	Fase:
-Offset:	Deslocamento:
 Rescan singers folder	Reler a pasta de cantores
 Intensity	Intensidade
 Velocity	Velocidade
@@ -188,7 +181,6 @@ Cutoff (T - blue right):	Cutoff (T - azul à direita):
 ▶ Audition Slice (Space)	▶ Ouvir trecho (Espaço)
 Save oto.ini	Salvar oto.ini
 WAV: %1  |  Alias: %2  (hover waveform: Q=Offset, W=Consonant, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)	WAV: %1  |  Alias: %2  (sobre a onda: Q=Offset, W=Consoante, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)
-Reset Crossfade to oto.ini	Restaurar crossfade do oto.ini
 Hard Cut (5 ms)	Corte seco (5 ms)
 Curve: S-Curve	Curva: S
 Curve: Linear	Curva: linear
@@ -301,7 +293,7 @@ Consonant Boost (b: 0..100)	Reforço de consoantes (b: 0..100)
 Pitch Volume (A: 0..100)	Volume pelo pitch (A: 0..100)
 High Cut (Q: 0..99)	Corte de agudos (Q: 0..99)
 Vib Mod Blend (M: 0..100)	Mistura de vibrato (M: 0..100)
-<b>Transport & Navigation</b><br>• <b>Space</b>: Play / Stop<br>• <b>Home</b>: Move playhead to start<br>• <b>Ctrl + Scroll</b>: Horizontal zoom<br>• <b>Alt + Scroll</b>: Row height<br>• <b>Shift + Scroll</b>: Horizontal scroll<br><br><b>Tools (in Piano Roll)</b><br>• <b>1</b> or <b>V</b>: Arrow (Select / Move / Mode2 Nodes)<br>• <b>2</b> or <b>B</b>: Pencil (Draw Note)<br>• <b>3</b> or <b>P</b>: Pencil (Draw Pitch Mode1)<br>• <b>M</b>: Toggle Mode2<br>• <b>G</b> / <b>Shift+G</b>: Add Mode2 nodes / Clear pitch<br><br><b>Note Editing & Files</b><br>• <b>Double-click</b> or <b>F2</b>: Edit lyric inline<br>• <b>Up / Down</b> (<b>Shift + Up / Down</b>): Transpose ±1 semitone (±1 octave)<br>• <b>Left / Right</b> (<b>Shift + Left / Right</b>): Nudge time (±snap / ±1 beat)<br>• <b>Ctrl + Left / Right</b>: Resize note length (±snap)<br>• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected	<b>Reprodução e navegação</b><br>• <b>Espaço</b>: tocar / parar<br>• <b>Home</b>: playhead para o início<br>• <b>Ctrl + Scroll</b>: zoom horizontal<br>• <b>Alt + Scroll</b>: altura das linhas<br>• <b>Shift + Scroll</b>: rolagem horizontal<br><br><b>Ferramentas (piano roll)</b><br>• <b>1</b> ou <b>V</b>: seta (selecionar / mover / pontos Mode2)<br>• <b>2</b> ou <b>B</b>: lápis (desenhar nota)<br>• <b>3</b> ou <b>P</b>: lápis (desenhar pitch Mode1)<br>• <b>M</b>: liga/desliga Mode2<br>• <b>G</b> / <b>Shift+G</b>: adicionar pontos Mode2 / limpar pitch<br><br><b>Notas e arquivos</b><br>• <b>Duplo clique</b> ou <b>F2</b>: editar a letra<br>• <b>Cima / Baixo</b> (<b>Shift + Cima / Baixo</b>): transpor ±1 semitom (±1 oitava)<br>• <b>Esquerda / Direita</b> (<b>Shift + Esquerda / Direita</b>): mover no tempo (±grade / ±1 tempo)<br>• <b>Ctrl + Esquerda / Direita</b>: mudar a duração (±grade)<br>• <b>Ctrl+A / C / X / V / D</b>: selecionar tudo / copiar / recortar / colar / duplicar<br>• <b>Ctrl+Z / Ctrl+Y</b>: desfazer / refazer<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: salvar / salvar como / exportar WAV<br>• <b>Ctrl+,</b>: configurações | <b>Delete</b>: excluir selecionadas
+<b>Transport & Navigation</b><br>• <b>Space</b>: Play / Stop<br>• <b>Home</b>: Move playhead to start<br>• <b>Ctrl + Scroll</b>: Horizontal zoom<br>• <b>Alt + Scroll</b>: Row height<br>• <b>Shift + Scroll</b>: Horizontal scroll<br><br><b>Tools (in Piano Roll)</b><br>• <b>1</b>: Arrow (Select / Move / Mode2 Nodes)<br>• <b>2</b> or <b>B</b>: Pencil (Draw Note)<br>• <b>3</b> or <b>P</b>: Pencil (Draw Pitch Mode1)<br>• <b>M</b>: Toggle Mode2<br>• <b>G</b> / <b>Shift+G</b>: Add Mode2 nodes / Clear pitch<br><br><b>Note Editing & Files</b><br>• <b>Enter</b>, <b>F2</b> or <b>Double-click</b>: Edit lyric inline<br>• <b>Tab / Shift + Tab</b>: Edit the lyric of the next / previous note<br>• <b>V</b>: List the voicebank aliases related to the note<br>• <b>Up / Down</b> (<b>Shift + Up / Down</b>): Transpose ±1 semitone (±1 octave)<br>• <b>Left / Right</b> (<b>Shift + Left / Right</b>): Select the previous / next note (extend the selection)<br>• <b>Alt + Left / Right</b> (<b>Shift + Alt + Left / Right</b>): Nudge time (±snap / ±1 beat)<br>• <b>Ctrl + Left / Right</b>: Resize note length (±snap)<br>• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected	<b>Reprodução e navegação</b><br>• <b>Espaço</b>: tocar / parar<br>• <b>Home</b>: playhead para o início<br>• <b>Ctrl + Scroll</b>: zoom horizontal<br>• <b>Alt + Scroll</b>: altura das linhas<br>• <b>Shift + Scroll</b>: rolagem horizontal<br><br><b>Ferramentas (piano roll)</b><br>• <b>1</b>: seta (selecionar / mover / pontos Mode2)<br>• <b>2</b> ou <b>B</b>: lápis (desenhar nota)<br>• <b>3</b> ou <b>P</b>: lápis (desenhar pitch Mode1)<br>• <b>M</b>: liga/desliga Mode2<br>• <b>G</b> / <b>Shift+G</b>: adicionar pontos Mode2 / limpar pitch<br><br><b>Notas e arquivos</b><br>• <b>Enter</b>, <b>F2</b> ou <b>duplo clique</b>: editar a letra<br>• <b>Tab / Shift + Tab</b>: editar a letra da nota seguinte / anterior<br>• <b>V</b>: listar os aliases do voicebank relacionados à nota<br>• <b>Cima / Baixo</b> (<b>Shift + Cima / Baixo</b>): transpor ±1 semitom (±1 oitava)<br>• <b>Esquerda / Direita</b> (<b>Shift + Esquerda / Direita</b>): selecionar a nota anterior / seguinte (estender a seleção)<br>• <b>Alt + Esquerda / Direita</b> (<b>Shift + Alt + Esquerda / Direita</b>): mover no tempo (±grade / ±1 tempo)<br>• <b>Ctrl + Esquerda / Direita</b>: mudar a duração (±grade)<br>• <b>Ctrl+A / C / X / V / D</b>: selecionar tudo / copiar / recortar / colar / duplicar<br>• <b>Ctrl+Z / Ctrl+Y</b>: desfazer / refazer<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: salvar / salvar como / exportar WAV<br>• <b>Ctrl+,</b>: configurações | <b>Delete</b>: excluir selecionadas
 <p><b>UTAU-RT 0.1.0</b></p><p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, faithful to the classic legacy UTAU workflow and interface.</p><p>Copyright © 2026 VictorSviartkliff. Free software, distributed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, version 3</a>, with absolutely no warranty.</p><p><b>Credits &amp; Third-Party Libraries:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>world4utau</b> by Ameya (GPL-3.0, built in natively): <a href="https://github.com/studiopomar/w4u-rt">github.com/studiopomar/w4u-rt</a><br>• <b>macres</b> by titinko, from tn_fnds (GPL-3.0, built in natively): <a href="https://github.com/studiopomar/macres-rt">github.com/studiopomar/macres-rt</a><br>• <b>libpyin</b> and <b>libgvps</b> by Kanru Hua (BSD, F0 estimation in macres): <a href="https://github.com/Sleepwalking">github.com/Sleepwalking</a><br>• <b>r8brain-free-src</b> by Aleksey Vaneev (MIT, sample rate conversion): <a href="https://github.com/avaneev/r8brain-free-src">github.com/avaneev/r8brain-free-src</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UtauV</b> (MIT, fork of OpenUtau): the harmony generator and the AutoPitch pipeline are ported from it: <a href="https://github.com/emeraldsingers/UtauV">github.com/emeraldsingers/UtauV</a><br>• <b>AutoPitch Curve</b> model by asoqwer: downloaded from the UtauV package list when installed in Features<br>• <b>ONNX Runtime</b> by Microsoft (MIT): runs the AutoPitch model, downloaded when installed: <a href="https://github.com/microsoft/onnxruntime">github.com/microsoft/onnxruntime</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>	<p><b>UTAU-RT 0.1.0</b></p><p>Uma versão livre e de código aberto (FOSS) do UTAU, feita nativamente para Linux, fiel ao fluxo de trabalho e à interface do UTAU clássico.</p><p>Copyright © 2026 VictorSviartkliff. Software livre, distribuído sob a <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, versão 3</a>, sem nenhuma garantia.</p><p><b>Créditos e bibliotecas de terceiros:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>world4utau</b> de Ameya (GPL-3.0, integrado nativamente): <a href="https://github.com/studiopomar/w4u-rt">github.com/studiopomar/w4u-rt</a><br>• <b>macres</b> de titinko, derivado do tn_fnds (GPL-3.0, integrado nativamente): <a href="https://github.com/studiopomar/macres-rt">github.com/studiopomar/macres-rt</a><br>• <b>libpyin</b> e <b>libgvps</b> de Kanru Hua (BSD, estimativa de F0 no macres): <a href="https://github.com/Sleepwalking">github.com/Sleepwalking</a><br>• <b>r8brain-free-src</b> de Aleksey Vaneev (MIT, conversão de taxa de amostragem): <a href="https://github.com/avaneev/r8brain-free-src">github.com/avaneev/r8brain-free-src</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UtauV</b> (MIT, derivado do OpenUtau): o gerador de harmonias e o processamento do AutoPitch foram portados dele: <a href="https://github.com/emeraldsingers/UtauV">github.com/emeraldsingers/UtauV</a><br>• Modelo <b>AutoPitch Curve</b> de asoqwer: baixado da lista de pacotes do UtauV ao ser instalado em Features<br>• <b>ONNX Runtime</b> da Microsoft (MIT): executa o modelo do AutoPitch, baixado ao ser instalado: <a href="https://github.com/microsoft/onnxruntime">github.com/microsoft/onnxruntime</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>
 Automatic (light/dark from system)	Automático (claro/escuro do sistema)
 %1 harmony layer(s) added (key: %2 %3).	%1 layer(s) de harmonia adicionado(s) (tom: %2 %3).
@@ -413,3 +405,74 @@ Compresses whatever strays further than this from the note.	Comprime o que se af
 Listen	Ouvir
 Stop	Parar
 Apply	Aplicar
+ACPT: preutterance, overlap and STP written to %1 note(s).	ACPT: preutterance, overlap e STP gravados em %1 nota(s).
+P2P3: %1 crossfade(s) shaped.	P2P3: %1 crossfade(s) ajustado(s).
+P1P4: %1 crossfade(s) shaped.	P1P4: %1 crossfade(s) ajustado(s).
+&Envelopes	&Envelopes
+Write Automatic Parameters (ACPT)	Gravar parâmetros automáticos (ACPT)
+Crossfade with P2 and P3 (P2P3)	Crossfade com P2 e P3 (P2P3)
+Crossfade with P1 and P4 (P1P4)	Crossfade com P1 e P4 (P1P4)
+Optimize Crossfades (OPT)	Otimizar crossfades (OPT)
+Crossfade between notes with envelope points P2 and P3	Crossfade entre as notas com os pontos P2 e P3 do envelope
+Crossfade between notes with envelope points P1 and P4\n(same sound as P2P3, the points are placed differently)	Crossfade entre as notas com os pontos P1 e P4 do envelope\n(mesmo som do P2P3, só muda a posição dos pontos)
+Minimap	Minimapa
+Click or drag to move through the song, drag the sides of the box to zoom	Clique ou arraste para se mover pela música; arraste as laterais da caixa para dar zoom
+Alias:	Alias:
+Aliases Under Notes	Aliases sob as notas
+Entries of the voicebank's oto.ini that sing this note	Entradas do oto.ini do voicebank que cantam esta nota
+no alias	sem alias
+Not in the voicebank: the built-in vowel sings it	Não está no voicebank: a vogal embutida canta esta nota
+Holds %1	Sustenta %1
+Lyrics written to %1 note(s).	Letra escrita em %1 nota(s).
+Lyrics written to %1 note(s); %2 left over: select more notes.	Letra escrita em %1 nota(s); sobraram %2: selecione mais notas.
+Lyrics of the selected notes, in order. Edit and press Enter. A lyric with spaces goes between quotes: "a k"	Letra das notas selecionadas, em ordem. Edite e tecle Enter. Uma letra com espaço vai entre aspas: "a k"
+Volume Leveling (P: 0..100)	Nivelamento de volume (P: 0..100)
+The voicebank has no alias related to "%1".	O voicebank não tem alias relacionado a "%1".
+auto	auto
+Auto	Auto
+Auto (%1 ms)	Auto (%1 ms)
+Envelopes and crossfades reset to default.	Envelopes e crossfades restaurados ao padrão.
+No crossfade here: the notes must touch each other.	Nenhum crossfade aqui: as notas precisam estar encostadas.
+%1 crossfade(s), from %2 to %3 ms.	%1 crossfade(s), de %2 a %3 ms.
+Select the notes first.	Selecione as notas primeiro.
+Envelope shape applied to %1 note(s).	Forma de envelope aplicada a %1 nota(s).
+Optimize for the Note Lengths	Otimizar pela duração das notas
+Automatic (oto.ini)	Automático (oto.ini)
+Longer (+10 ms)	Mais longo (+10 ms)
+Shorter (-10 ms)	Mais curto (-10 ms)
+Fixed Length	Tamanho fixo
+Other...	Outro...
+Crossfade length (ms):	Tamanho do crossfade (ms):
+Part of the Shorter Note	Parte da nota mais curta
+Envelope of the Selected Notes	Envelope das notas selecionadas
+Flat	Plano
+Soft Attack	Ataque suave
+Soft Ending	Final suave
+Crescendo	Crescendo
+Decrescendo	Decrescendo
+Accent	Acento
+Writes into each note the preutterance, overlap and STP being used,\nso they can be edited. The sound does not change; RESET undoes it.	Grava em cada nota o preutterance, o overlap e o STP em uso,\npara poder editá-los. O som não muda; o RESET desfaz.
+Optimizes the crossfades: gives each one a length in proportion to its two notes,\nwithin what the voicebank allows, and shapes the envelopes	Otimiza os crossfades: dá a cada um um tamanho proporcional às suas duas notas,\ndentro do que o voicebank permite, e ajusta os envelopes
+Resets the envelopes, crossfades, preutterance and STP to automatic	Volta envelopes, crossfades, preutterance e STP ao automático
+Crossfade	Crossfade
+Crossfade lengths and envelope shapes. With two or more notes selected\nit acts on them, otherwise on the whole layer	Tamanhos de crossfade e formas de envelope. Com duas ou mais notas selecionadas\nage nelas; senão, na camada inteira
+Preutterance: how long before the note its sample starts. Step below 0 for automatic	Preutterance: quanto antes da nota a amostra começa. Desça abaixo de 0 para automático
+Overlap: crossfade with the previous note. Step below 0 for automatic	Overlap: crossfade com a nota anterior. Desça abaixo de 0 para automático
+STP: how much of the start of the sample is skipped	STP: quanto do começo da amostra é pulado
+Preutt.:	Preutt.:
+Overlap:	Overlap:
+STP:	STP:
+Small	Pequeno
+Medium	Médio
+Large	Grande
+Hide Minimap	Esconder minimapa
+Drag up or down (Shift: finer). Double-click: default	Arraste para cima ou para baixo (Shift: ajuste fino). Duplo clique: padrão
+Portamento	Portamento
+Length	Duração
+Depth	Profund.
+Period	Período
+Phase	Fase
+Fade in	Fade in
+Fade out	Fade out
+Offset	Offset
+Vol link	Vol link

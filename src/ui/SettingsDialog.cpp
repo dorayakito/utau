@@ -45,6 +45,9 @@ AppSettings AppSettings::load() {
     s.defaultFlags = qs.value("general/defaultFlags").toString();
     s.auditionOnClick = qs.value("general/auditionOnClick", true).toBool();
     s.followPlayhead = qs.value("view/followPlayhead", true).toBool();
+    s.showMinimap = qs.value("view/minimap", true).toBool();
+    s.minimapHeight = std::clamp(qs.value("view/minimapHeight", 64).toInt(), 40, 160);
+    s.showAliases = qs.value("view/aliases", true).toBool();
     s.followContinuous = qs.value("view/followContinuous", true).toBool();
     s.envelopeLink = qs.value("edit/envelopeLink", true).toBool();
     s.undoSteps = qs.value("edit/undoSteps", 128).toInt();
@@ -74,6 +77,9 @@ void AppSettings::save() const {
     qs.setValue("general/defaultFlags", defaultFlags);
     qs.setValue("general/auditionOnClick", auditionOnClick);
     qs.setValue("view/followPlayhead", followPlayhead);
+    qs.setValue("view/minimap", showMinimap);
+    qs.setValue("view/minimapHeight", minimapHeight);
+    qs.setValue("view/aliases", showAliases);
     qs.setValue("view/followContinuous", followContinuous);
     qs.setValue("edit/envelopeLink", envelopeLink);
     qs.setValue("edit/undoSteps", undoSteps);

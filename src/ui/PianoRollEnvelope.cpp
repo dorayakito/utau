@@ -51,6 +51,37 @@ QRect PianoRollWidget::paramLaneRect() const {
 }
 
 // Lane mapping shared by drawing and editing: 0..150% spans the lane height.
+PianoRollWidget::Ties PianoRollWidget::findTies() const {
+    Ties ties;
+    if (std::none_of(m_notes.begin(), m_notes.end(),
+                     [](const core::Note& n) { return core::isContinuationLyric(n.lyric); })) return ties;
+    std::vector<core::Note> sorted = m_notes;
+    std::stable_sort(sorted.begin(), sorted.end(), [](const core::Note& a, const core::Note& b) {
+        return a.startTick < b.startTick;
+    });
+    for (size_t i = 1; i < sorted.size(); ++i) {
+        if (!core::isTiedToPrevious(sorted, i, m_tempo)) continue;
+        ties.toPrevious.insert(sorted[i].id);
+        ties.toNext.insert(sorted[i - 1].id);
+    }
+    return ties;
+}
+
+core::Envelope PianoRollWidget::Ties::audible(const core::Note& note) const {
+    core::Envelope env = note.envelope;
+    const bool prev = toPrevious.count(note.id) > 0;
+    const bool next = toNext.count(note.id) > 0;
+    if (prev) {
+        env.p1 = env.p2 = env.p5 = 0.0;
+        env.v1 = env.v2 = env.v5 = next ? 100.0 : env.v3;
+    }
+    if (next) {
+        env.p3 = env.p4 = 0.0;
+        env.v3 = env.v4 = env.v5;
+    }
+    return env;
+}
+
 QPointF PianoRollWidget::envelopeHandlePos(const core::Note& note, int pointIdx) const {
     const QRect area = paramLaneRect();
     const double durMs = noteDurMs(note);
@@ -67,9 +98,11 @@ bool PianoRollWidget::hitTestEnvelopePoint(const QPoint& pos, int& outNoteId, in
     double best = kHandleRadius + 2.0;
     outNoteId = -1;
     outPointIdx = -1;
+    const Ties ties = findTies();
     for (const auto& n : m_notes) {
         if (n.lyric == "R" || n.lyric == "r") continue;
         for (int idx = 1; idx <= 5; ++idx) {
+            if (ties.hidesPoint(n.id, idx)) continue;
             const QPointF hp = envelopeHandlePos(n, idx);
             const double d = std::hypot(hp.x() - pos.x(), hp.y() - pos.y());
             if (d < best) {
@@ -184,6 +217,8 @@ void PianoRollWidget::drawCrossfadeLane(QPainter& p, const QRect& area) {
     f.setPointSizeF(f.pointSizeF() * 0.85);
     p.setFont(f);
 
+    const double pxPerMs = m_pixelsPerBeat * std::max(20.0, m_tempo) / 60000.0;
+    const auto yAt = [&](double percent) { return bottom - std::clamp(percent, 0.0, 115.0) / 100.0 * (bottom - top); };
     for (size_t i = 0; i < m_crossfades.size(); ++i) {
         const auto& xf = m_crossfades[i];
         if (xf.endTick <= xf.startTick) continue;
@@ -191,30 +226,65 @@ void PianoRollWidget::drawCrossfadeLane(QPainter& p, const QRect& area) {
         const double x2 = std::max(x1 + 2.0, tickToXF(xf.endTick));
         if (x2 < area.left() - 40 || x1 > area.right()) continue;
         const bool active = static_cast<int>(i) == m_dragCrossfadeIdx;
+        const core::Note* prev = findNoteById(xf.prevNoteId);
+        const core::Note* next = findNoteById(xf.nextNoteId);
+        if (!prev || !next) continue;
+        const bool selected = m_selectedIds.count(next->id) > 0;
 
+        // The shaded X is the crossfade that sounds.
         const QColor line = xf.explicitLength ? QColor(214, 102, 20) : QColor(232, 150, 60);
         QColor fill = line;
-        fill.setAlpha(active ? 60 : 34);
+        fill.setAlpha(active || selected ? 90 : 45);
         p.setPen(Qt::NoPen);
         p.setBrush(fill);
         p.drawPolygon(QPolygonF({QPointF(x1, top), QPointF(x2, bottom), QPointF(x1, bottom)}));
         p.drawPolygon(QPolygonF({QPointF(x1, bottom), QPointF(x2, top), QPointF(x2, bottom)}));
 
+        // The lines are the two notes' envelopes, with their points: what P2P3 and P1P4 place.
+        const core::Envelope& out = prev->envelope;
+        const core::Envelope& in = next->envelope;
+        const double limit = std::max(40.0, 2.0 * (x2 - x1)); // long fades leave the picture
+        const auto back = [&](double ms) { return x2 - std::min(limit, ms * pxPerMs); };
+        const auto ahead = [&](double ms) { return x1 + std::min(limit, ms * pxPerMs); };
+        const QPointF p3(back(out.p3 + out.p4), yAt(out.v3)), p4(back(out.p4), yAt(out.v4));
+        const QPointF p1(ahead(in.p1), yAt(in.v1)), p2(ahead(in.p1 + in.p2), yAt(in.v2));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(70, 110, 190), 1.4));
+        p.drawPolyline(QPolygonF({p3 - QPointF(8, 0), p3, p4, QPointF(x2, bottom)}));
         p.setPen(QPen(line, 1.4));
-        p.drawLine(QPointF(x1, top), QPointF(x2, bottom));
-        p.drawLine(QPointF(x1, bottom), QPointF(x2, top));
+        p.drawPolyline(QPolygonF({QPointF(x1, bottom), p1, p2, p2 + QPointF(8, 0)}));
+        for (const auto& [pos, color] : {std::pair(p3, QColor(70, 110, 190)), std::pair(p4, QColor(70, 110, 190)),
+                                         std::pair(p1, line), std::pair(p2, line)}) {
+            p.setPen(QPen(color, 1.2));
+            p.setBrush(Qt::white);
+            p.drawEllipse(pos, 2.2, 2.2);
+        }
 
-        // Drag handle at the crossfade end
+        // Drag handle at the crossfade end: solid when the length was set, hollow when automatic
         const QPointF h(x2, top);
         const QPolygonF diamond({h + QPointF(0, -kHandleRadius), h + QPointF(kHandleRadius, 0),
                                  h + QPointF(0, kHandleRadius), h + QPointF(-kHandleRadius, 0)});
         p.setPen(QPen(QColor(90, 45, 10), 1.0));
-        p.setBrush(line);
+        p.setBrush(xf.explicitLength ? line : QColor(255, 255, 255));
         p.drawPolygon(diamond);
 
-        const QString ms = T("%1 ms").arg(std::lround(ticksToMs(xf.endTick - xf.startTick)));
+        // Texts, as far as the next transition leaves room
+        const double room = i + 1 < m_crossfades.size() ? tickToXF(m_crossfades[i + 1].startTick) - x2 - 16.0 : 1e9;
+        const bool inner = in.p1 <= 0.0 && in.p2 > 0.0 && out.p4 <= 0.0 && out.p3 > 0.0;
+        const bool outer = in.p1 > 0.0 && in.p2 <= 0.0 && out.p4 > 0.0 && out.p3 <= 0.0;
+        const double lenPx = x2 - x1;
+        const bool fits = std::abs((inner ? in.p2 : in.p1) * pxPerMs - lenPx) < 1.5 &&
+                          std::abs((inner ? out.p3 : out.p4) * pxPerMs - lenPx) < 1.5;
+        const QString length = T("%1 ms").arg(std::lround(ticksToMs(xf.endTick - xf.startTick)));
+        const QString rows[] = {length, xf.explicitLength ? QString() : T("auto"),
+                                fits && inner ? QStringLiteral("P2P3") : fits && outer ? QStringLiteral("P1P4") : QString()};
+        double y = top + 4;
         p.setPen(QColor(90, 45, 10));
-        p.drawText(QPointF(x2 + 8, top + 4), ms);
+        for (const QString& text : rows) {
+            if (text.isEmpty()) continue;
+            if (p.fontMetrics().horizontalAdvance(text) <= room) p.drawText(QPointF(x2 + 8, y), text);
+            y += p.fontMetrics().height();
+        }
     }
     p.restore();
 }

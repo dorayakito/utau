@@ -123,6 +123,8 @@ void PianoRollWidget::paintEvent(QPaintEvent* /*event*/) {
     p.drawText(QRect(10, gridBottom + 30, kKeyWidth - 16, 16), Qt::AlignLeft | Qt::AlignVCenter,
                subMetrics.elidedText(rangeLabel, Qt::ElideRight, kKeyWidth - 16));
     p.restore();
+
+    emit viewPainted();
 }
 
 QColor PianoRollWidget::noteBaseColor(const core::Note& note, bool selected) const {
@@ -290,6 +292,7 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
     p.setFont(f);
 
     const double activeOp = std::clamp(m_activeTrackOpacity, 0.1, 1.0);
+    const Ties ties = findTies();
     for (const auto& note : m_notes) {
         const QRect r = noteRect(note);
         if (!r.intersects(area)) continue;
@@ -316,7 +319,7 @@ void PianoRollWidget::drawNotes(QPainter& p, const QRect& area) {
             const double noteTempo = note.tempoOverride.value_or(m_tempo);
             const double durSec = std::max(0.01, (static_cast<double>(note.lengthTicks) / core::kTicksPerBeat) * (60.0 / std::max(20.0, noteTempo)));
             const double durMs = durSec * 1000.0;
-            const auto pts = core::envelopePoints(note.envelope, durMs);
+            const auto pts = core::envelopePoints(ties.audible(note), durMs);
             QPolygonF envPoly;
             envPoly.reserve(static_cast<int>(pts.size()));
             for (const auto& pt : pts) {
@@ -388,6 +391,18 @@ void PianoRollWidget::drawNoteLabels(QPainter& p, const QRect& area) {
         }
         p.setPen(noteTextColor(note, selected));
         p.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, lyricStr);
+
+        // oto.ini entries that sing it, under the note and no wider than it
+        const NoteAlias* alias = m_showAliases ? noteAlias(note.id) : nullptr;
+        if (alias && !alias->label.isEmpty() && r.width() >= 14) {
+            p.setFont(smallFont);
+            const QRect aliasRect(r.left() + 1, r.bottom() + 1, r.width() - 2, 12);
+            const QString text = p.fontMetrics().elidedText(alias->label, Qt::ElideRight, aliasRect.width());
+            p.setPen(m_palette.rowWhite);
+            p.drawText(aliasRect.translated(1, 1), Qt::AlignLeft | Qt::AlignTop, text);
+            p.setPen(alias->missing ? QColor(218, 56, 56) : m_palette.text);
+            p.drawText(aliasRect, Qt::AlignLeft | Qt::AlignTop, text);
+        }
     }
 
     p.restore();
@@ -525,17 +540,19 @@ void drawValueReadout(QPainter& p, int x, int yAnchor, const QString& text) {
 } // namespace
 
 void PianoRollWidget::drawEnvelopeLane(QPainter& p, const QRect& area) {
+    const Ties ties = findTies();
     for (const auto& note : m_notes) {
         const int x1 = tickToX(note.startTick);
         const int x2 = tickToX(note.startTick + note.lengthTicks);
         if (x2 < area.left() || x1 > area.right()) continue;
 
         const double durSec = (static_cast<double>(note.lengthTicks) / core::kTicksPerBeat) * (60.0 / std::max(20.0, m_tempo));
+        const core::Envelope envelope = ties.audible(note);
         QPainterPath envPath;
         bool first = true;
         for (int x = std::max(area.left(), x1); x <= std::min(area.right(), x2); x += 3) {
             const double frac = static_cast<double>(x - x1) / std::max(1, x2 - x1);
-            const double val = core::evaluateEnvelopeAtTime(note.envelope, frac * durSec, durSec);
+            const double val = core::evaluateEnvelopeAtTime(envelope, frac * durSec, durSec);
             const int y = area.bottom() - 4 - static_cast<int>((val / 1.5) * (area.height() - 10));
             if (first) {
                 envPath.moveTo(x, y);
@@ -553,6 +570,7 @@ void PianoRollWidget::drawEnvelopeLane(QPainter& p, const QRect& area) {
         if (x2 - x1 >= 24 && note.lyric != "R" && note.lyric != "r") {
             p.setPen(QPen(QColor(20, 70, 110), 1.0));
             for (int idx = 1; idx <= 5; ++idx) {
+                if (ties.hidesPoint(note.id, idx)) continue;
                 const QPointF hp = envelopeHandlePos(note, idx);
                 const bool active = (m_dragMode == DragMode::EnvelopePoint && m_dragNoteId == note.id &&
                                      m_dragPointIdx == idx);
@@ -614,11 +632,12 @@ void PianoRollWidget::drawPitchBendLane(QPainter& p, const QRect& area) {
 void PianoRollWidget::drawFlagLane(QPainter& p, const QRect& area) {
     const int midY = area.top() + area.height() / 2;
     const bool bipolar = (m_flagMin < 0);
+    const double absent = m_flagKey == 'P' ? 86.0 : 0.0; // what the engines use without the flag
     for (const auto& note : m_notes) {
         const int x = tickToX(note.startTick);
         if (x < area.left() - 20 || x > area.right() + 20) continue;
 
-        const double val = std::clamp(core::getFlagValue(note.flags, m_flagKey, 0.0),
+        const double val = std::clamp(core::getFlagValue(note.flags, m_flagKey, absent),
                                       static_cast<double>(m_flagMin),
                                       static_cast<double>(m_flagMax));
         const bool selected = (m_selectedIds.count(note.id) > 0 || note.id == m_selectedNoteId);

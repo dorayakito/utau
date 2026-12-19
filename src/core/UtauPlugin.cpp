@@ -132,7 +132,8 @@ bool writePluginTempUst(const std::string& filePath,
 bool applyPluginTempUst(const std::string& filePath,
                         std::vector<Note>& allNotes,
                         const std::vector<size_t>& targetIndices,
-                        std::string* errorMsg) {
+                        std::string* errorMsg,
+                        double tempo) {
     std::ifstream file(filePath, std::ios::binary);
     if (!file) {
         if (errorMsg) *errorMsg = "Could not read plugin output UST file.";
@@ -238,6 +239,7 @@ bool applyPluginTempUst(const std::string& filePath,
     for (size_t i = 0; i < firstIdx; ++i) {
         merged.push_back(allNotes[i]);
     }
+    const size_t replacedCount = replacement.size();
     for (auto& r : replacement) {
         merged.push_back(std::move(r));
     }
@@ -247,6 +249,7 @@ bool applyPluginTempUst(const std::string& filePath,
         merged.push_back(std::move(tail));
     }
 
+    snapMode2Starts(merged, tempo, firstIdx, replacedCount);
     allNotes = std::move(merged);
     return true;
 }

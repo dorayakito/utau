@@ -66,6 +66,16 @@ void loadReadmeTxt(const std::filesystem::path& dir, core::Voicebank& vb) {
     }
 }
 
+/// A kana syllable in romaji, also with the pitch or type written after it ("かF4", "かR" -> "ka").
+std::string toRomaji(std::string word) {
+    while (word.size() > 1 && static_cast<unsigned char>(word.front()) >= 0x80 &&
+           static_cast<unsigned char>(word.back()) < 0x80) {
+        word.pop_back();
+    }
+    if (word.empty() || static_cast<unsigned char>(word.front()) < 0x80) return word;
+    return core::syllableConsonant(word) + core::extractTrailingVowel(word);
+}
+
 } // namespace
 
 void VoicebankCache::setVoicebank(const core::Voicebank& vb) {
@@ -108,6 +118,24 @@ void VoicebankCache::setVoicebank(const core::Voicebank& vb) {
         if (count >= minCount) m_bankPrefixes.push_back(prefix);
     }
     std::sort(m_bankPrefixes.begin(), m_bankPrefixes.end());
+
+    m_aliasKeys.clear();
+    for (const auto& [alias, entry] : m_otoByAlias) {
+        if (!entry.alias.empty() && entry.alias != alias) continue; // indexed by file name too
+        AliasKey k;
+        k.entry = &entry;
+        k.alias = alias;
+        k.base = alias;
+        for (const auto& prefix : m_bankPrefixes) {
+            if (alias.size() > prefix.size() && alias.rfind(prefix, 0) == 0) k.base = alias.substr(prefix.size());
+        }
+        k.lower = toLowerAscii(k.base);
+        const size_t space = k.lower.rfind(' ');
+        k.last = space == std::string::npos ? k.lower : k.lower.substr(space + 1);
+        if (space != std::string::npos) k.lead = k.lower.substr(0, space);
+        k.romaji = toRomaji(k.last);
+        m_aliasKeys.push_back(std::move(k));
+    }
 }
 
 bool VoicebankCache::loadDirectory(const std::string& dirPath, core::Voicebank& outVb) {
@@ -148,6 +176,7 @@ void VoicebankCache::clear() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_rootDir.clear();
     m_prefixMap.clear();
+    m_aliasKeys.clear();
     m_otoByAlias.clear();
     m_wavCache.clear();
     m_frqCache.clear();
@@ -160,8 +189,12 @@ const core::OtoEntry* VoicebankCache::findExact(const std::string& alias) const 
 }
 
 const core::OtoEntry* VoicebankCache::findAlias(const std::string& alias, int midiNote) const {
-    if (alias.empty()) return nullptr;
     std::lock_guard<std::mutex> lock(m_mutex);
+    return findAliasLocked(alias, midiNote);
+}
+
+const core::OtoEntry* VoicebankCache::findAliasLocked(const std::string& alias, int midiNote) const {
+    if (alias.empty()) return nullptr;
     if (!m_prefixMap.empty()) {
         if (const auto* hit = findExact(m_prefixMap.apply(alias, midiNote))) return hit;
     }
@@ -170,6 +203,60 @@ const core::OtoEntry* VoicebankCache::findAlias(const std::string& alias, int mi
         if (const auto* hit = findExact(prefix + alias)) return hit;
     }
     return nullptr;
+}
+
+std::vector<VoicebankCache::AliasSuggestion> VoicebankCache::suggestAliases(
+    const std::string& query, int midiNote, const std::string& prevLyric, bool related, size_t limit) const {
+    const std::string q = toLowerAscii(core::trim(query));
+    if (q.empty()) return {};
+    const size_t space = q.rfind(' ');
+    const std::string last = space == std::string::npos ? q : q.substr(space + 1);
+    const std::string lead = space == std::string::npos ? std::string() : q.substr(0, space);
+    const std::string kana = core::romajiToHiragana(last);
+    const std::string romaji = toRomaji(last);
+    const std::string consonant = core::syllableConsonant(kana);
+    const std::string vowel = core::extractTrailingVowel(prevLyric);
+    const bool consonantOnly = core::extractTrailingVowel(last).empty(); // "k": syllables before transitions
+    const auto starts = [](const std::string& s, const std::string& with) { return s.rfind(with, 0) == 0; };
+    const auto same = [&](const std::string& word) { return word == last || word == kana; };
+
+    std::lock_guard<std::mutex> lock(m_mutex);
+    struct Hit {
+        int score;
+        const AliasKey* key;
+    };
+    std::vector<Hit> hits;
+    for (const AliasKey& k : m_aliasKeys) {
+        int score = -1;
+        const bool sameLead = k.lead == lead;
+        if (sameLead && same(k.last)) score = 0;
+        else if (space != std::string::npos && starts(k.lower, q)) score = 1;
+        else if (lead.empty() || related) {
+            if (same(k.last)) score = consonantOnly ? 5 : !vowel.empty() && k.lead == vowel ? 1 : 3;
+            else if (starts(k.last, last) || starts(k.last, kana)) score = k.lead.empty() ? 2 : 5;
+            else if (!last.empty() && starts(k.romaji, romaji.empty() ? last : romaji)) score = k.lead.empty() ? 4 : 6;
+            else if (last.size() > 1 && (k.lower.find(q) != std::string::npos || k.lower.find(kana) != std::string::npos)) score = 7;
+            else if (related && !consonant.empty() &&
+                     (k.last == consonant || core::syllableConsonant(k.romaji) == consonant)) score = k.lead.empty() ? 8 : 9;
+        } else if (sameLead && !last.empty() && starts(k.romaji, last)) score = 2;
+        // A transition out of the previous vowel is the more likely pick.
+        if (score > 1) score = score * 2 + (!vowel.empty() && k.lead == vowel ? 0 : 1);
+        if (score >= 0) hits.push_back({score, &k});
+    }
+    std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) {
+        if (a.score != b.score) return a.score < b.score;
+        if (a.key->lower.size() != b.key->lower.size()) return a.key->lower.size() < b.key->lower.size();
+        return a.key->alias < b.key->alias;
+    });
+
+    std::vector<AliasSuggestion> out;
+    for (const Hit& h : hits) {
+        if (out.size() >= limit) break;
+        // The short name when it leads to this same entry at this pitch, the full one otherwise.
+        const bool shortWorks = findAliasLocked(h.key->base, midiNote) == h.key->entry;
+        out.push_back({shortWorks ? h.key->base : h.key->alias, h.key->entry->wavFile});
+    }
+    return out;
 }
 
 const core::OtoEntry* VoicebankCache::findOto(const std::string& lyric, int midiNote,

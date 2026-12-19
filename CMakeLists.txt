@@ -159,6 +159,8 @@ add_library(utau_audio STATIC
     src/audio/AudioPlayer.cpp
     src/audio/AudioPlayer.hpp
     src/audio/ClassicResamplers.cpp
+    src/audio/CrossfadeTools.cpp
+    src/audio/CrossfadeTools.hpp
     src/audio/DspUtils.hpp
     src/audio/RateConverter.cpp
     src/audio/RateConverter.hpp
@@ -212,6 +214,10 @@ add_executable(utau-rt
     src/ui/HarmonyDialog.cpp
     src/ui/HarmonyDialog.hpp
     src/ui/MainWindowFeatures.cpp
+    src/ui/KnobWidget.cpp
+    src/ui/KnobWidget.hpp
+    src/ui/MinimapWidget.cpp
+    src/ui/MinimapWidget.hpp
     src/ui/MainWindow.cpp
     src/ui/MainWindow.hpp
     src/ui/MainWindowLayers.cpp

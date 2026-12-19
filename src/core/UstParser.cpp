@@ -1,6 +1,7 @@
 // Copyright (c) 2026 VictorSviartkliff <victortakko@proton.me>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/UstParser.hpp"
+#include "core/PitchCurve.hpp"
 #include "core/Encoding.hpp"
 #include "core/StringUtils.hpp"
 
@@ -240,6 +241,7 @@ Project parseUst(const std::string& rawBytes) {
     }
 
     flushPendingNote();
+    for (Track& t : project.tracks) snapMode2Starts(t.notes, project.tempo);
 
     // Tracks are only created when a note or [#UTAURT_TRACK] section references them,
     // so the trailing [#TRACKEND] of a classic file never adds an empty layer.

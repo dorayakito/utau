@@ -27,6 +27,17 @@ public:
 
     const core::OtoEntry* findOto(const std::string& lyric, int midiNote = 60,
                                   const std::string& prevLyric = {}) const;
+
+    struct AliasSuggestion {
+        std::string alias;   ///< What to write in the note
+        std::string wavFile;
+    };
+    /// oto.ini entries that match `query` (part of an alias, kana or romaji), best first. With
+    /// `related`, also the aliases with the same consonant, as a list to choose from. Aliases that
+    /// follow on from `prevLyric` come before the other transitions.
+    std::vector<AliasSuggestion> suggestAliases(const std::string& query, int midiNote,
+                                                const std::string& prevLyric, bool related, size_t limit) const;
+
     std::shared_ptr<const core::WavData> getWav(const std::string& relativeWavPath);
     std::shared_ptr<const core::FrqData> getFrq(const std::string& relativeWavPath,
                                                 const core::WavData& wav);
@@ -43,6 +54,16 @@ public:
 
 private:
     const core::OtoEntry* findExact(const std::string& alias) const;
+    const core::OtoEntry* findAliasLocked(const std::string& alias, int midiNote) const;
+    /// Alias prepared for suggestAliases.
+    struct AliasKey {
+        const core::OtoEntry* entry = nullptr;
+        std::string alias, base; ///< As written, and without the bank's folder prefix
+        std::string lower;       ///< base in lower case
+        std::string lead, last;  ///< Words before the last one ("a" in "a か"), and the last
+        std::string romaji;      ///< Last word in romaji ("ka")
+    };
+    std::vector<AliasKey> m_aliasKeys;
 
     mutable std::mutex m_mutex;
     std::string m_rootDir;

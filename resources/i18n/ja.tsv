@@ -33,8 +33,6 @@ Theme "%1" written to %2.\nThe previous file was kept as %2.bak.	テーマ「%1�
 Piano roll	ピアノロール
 Lanes	レーン
 Ready. Engine: %1 | Press F1 for shortcuts.	準備完了。エンジン: %1 | F1 でショートカット一覧
-Auto crossfade (ACPT) applied to %1 transition(s).	自動クロスフェード (ACPT) を %1 箇所に適用しました。
-Envelopes reset to default.	エンベロープを初期値に戻しました。
 Settings saved. Resampler: %1 | Wavtool: %2	設定を保存しました。リサンプラー: %1 | wavtool: %2
 No notes to play.	再生するノートがありません。
 Audio Error	オーディオエラー
@@ -130,7 +128,6 @@ Continuous Scroll	連続スクロール
 Off: scroll a page at a time	オフ: 1ページずつスクロール
 &Tools	ツール(&T)
 &Settings...	設定(&S)...
-Auto Crossfade (&ACPT)	自動クロスフェード (&ACPT)
 Reset Envelopes	エンベロープをリセット
 Auto &Vibrato (Selected)	自動ビブラート（選択ノート）(&V)
 Auto vibrato applied to selected notes.	選択ノートに自動ビブラートを適用しました。
@@ -166,18 +163,6 @@ RESET	リセット
 Note Properties	ノートのプロパティ
 Note:	音高:
 Len:	長さ:
-Int:	強さ:
-Vel:	子音速度:
-Mod:	モジュレーション:
-Port:	ポルタメント:
-Vib:	ビブラート:
-Depth:	深さ:
-Period:	周期:
-Fade in:	フェードイン:
-Fade out:	フェードアウト:
-Phase:	位相:
-Offset:	オフセット:
-Vol link:	音量リンク:
 Voicebank (oto.ini)	音源 (oto.ini)
 Rescan singers folder	音源フォルダを再読み込み
 Lane:	レーン:
@@ -209,7 +194,6 @@ Cutoff (T - blue right):	右ブランク (T・右の青):
 ▶ Audition Slice (Space)	▶ 区間を試聴 (Space)
 Save oto.ini	oto.ini を保存
 WAV: %1  |  Alias: %2  (hover waveform: Q=Offset, W=Consonant, E=Overlap, R=Preutterance, T=Cutoff, Ctrl+Scroll=Zoom)	WAV: %1  |  エイリアス: %2  （波形の上で: Q=左ブランク, W=固定範囲, E=オーバーラップ, R=先行発声, T=右ブランク, Ctrl+スクロール=ズーム）
-Reset Crossfade to oto.ini	クロスフェードを oto.ini の値に戻す
 Hard Cut (5 ms)	ハードカット (5 ms)
 Curve: S-Curve	カーブ: S字
 Curve: Linear	カーブ: 直線
@@ -329,7 +313,7 @@ Consonant Boost (b: 0..100)	子音強調 (b: 0..100)
 Pitch Volume (A: 0..100)	ピッチ連動音量 (A: 0..100)
 High Cut (Q: 0..99)	高域カット (Q: 0..99)
 Vib Mod Blend (M: 0..100)	ビブラート混合 (M: 0..100)
-<b>Transport & Navigation</b><br>• <b>Space</b>: Play / Stop<br>• <b>Home</b>: Move playhead to start<br>• <b>Ctrl + Scroll</b>: Horizontal zoom<br>• <b>Alt + Scroll</b>: Row height<br>• <b>Shift + Scroll</b>: Horizontal scroll<br><br><b>Tools (in Piano Roll)</b><br>• <b>1</b> or <b>V</b>: Arrow (Select / Move / Mode2 Nodes)<br>• <b>2</b> or <b>B</b>: Pencil (Draw Note)<br>• <b>3</b> or <b>P</b>: Pencil (Draw Pitch Mode1)<br>• <b>M</b>: Toggle Mode2<br>• <b>G</b> / <b>Shift+G</b>: Add Mode2 nodes / Clear pitch<br><br><b>Note Editing & Files</b><br>• <b>Double-click</b> or <b>F2</b>: Edit lyric inline<br>• <b>Up / Down</b> (<b>Shift + Up / Down</b>): Transpose ±1 semitone (±1 octave)<br>• <b>Left / Right</b> (<b>Shift + Left / Right</b>): Nudge time (±snap / ±1 beat)<br>• <b>Ctrl + Left / Right</b>: Resize note length (±snap)<br>• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected	<b>再生と移動</b><br>• <b>Space</b>: 再生 / 停止<br>• <b>Home</b>: 再生位置を先頭へ<br>• <b>Ctrl + スクロール</b>: 横方向のズーム<br>• <b>Alt + スクロール</b>: 行の高さ<br>• <b>Shift + スクロール</b>: 横スクロール<br><br><b>ツール（ピアノロール）</b><br>• <b>1</b> / <b>V</b>: 矢印（選択・移動・Mode2 ノード）<br>• <b>2</b> / <b>B</b>: 鉛筆（ノートを描く）<br>• <b>3</b> / <b>P</b>: 鉛筆（ピッチを描く Mode1）<br>• <b>M</b>: Mode2 の切り替え<br>• <b>G</b> / <b>Shift+G</b>: Mode2 ノードを追加 / ピッチを消去<br><br><b>ノート編集とファイル</b><br>• <b>ダブルクリック</b> / <b>F2</b>: 歌詞を編集<br>• <b>↑ / ↓</b>（<b>Shift + ↑ / ↓</b>）: ±1 半音（±1 オクターブ）移調<br>• <b>← / →</b>（<b>Shift + ← / →</b>）: 時間をずらす（±グリッド / ±1 拍）<br>• <b>Ctrl + ← / →</b>: ノートの長さを変更（±グリッド）<br>• <b>Ctrl+A / C / X / V / D</b>: すべて選択 / コピー / 切り取り / 貼り付け / 複製<br>• <b>Ctrl+Z / Ctrl+Y</b>: 元に戻す / やり直し<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: 保存 / 名前を付けて保存 / WAV 書き出し<br>• <b>Ctrl+,</b>: 設定 | <b>Delete</b>: 選択を削除
+<b>Transport & Navigation</b><br>• <b>Space</b>: Play / Stop<br>• <b>Home</b>: Move playhead to start<br>• <b>Ctrl + Scroll</b>: Horizontal zoom<br>• <b>Alt + Scroll</b>: Row height<br>• <b>Shift + Scroll</b>: Horizontal scroll<br><br><b>Tools (in Piano Roll)</b><br>• <b>1</b>: Arrow (Select / Move / Mode2 Nodes)<br>• <b>2</b> or <b>B</b>: Pencil (Draw Note)<br>• <b>3</b> or <b>P</b>: Pencil (Draw Pitch Mode1)<br>• <b>M</b>: Toggle Mode2<br>• <b>G</b> / <b>Shift+G</b>: Add Mode2 nodes / Clear pitch<br><br><b>Note Editing & Files</b><br>• <b>Enter</b>, <b>F2</b> or <b>Double-click</b>: Edit lyric inline<br>• <b>Tab / Shift + Tab</b>: Edit the lyric of the next / previous note<br>• <b>V</b>: List the voicebank aliases related to the note<br>• <b>Up / Down</b> (<b>Shift + Up / Down</b>): Transpose ±1 semitone (±1 octave)<br>• <b>Left / Right</b> (<b>Shift + Left / Right</b>): Select the previous / next note (extend the selection)<br>• <b>Alt + Left / Right</b> (<b>Shift + Alt + Left / Right</b>): Nudge time (±snap / ±1 beat)<br>• <b>Ctrl + Left / Right</b>: Resize note length (±snap)<br>• <b>Ctrl+A / C / X / V / D</b>: Select All / Copy / Cut / Paste / Duplicate<br>• <b>Ctrl+Z / Ctrl+Y</b>: Undo / Redo<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: Save / Save As / Export WAV<br>• <b>Ctrl+,</b>: Settings | <b>Delete</b>: Delete selected	<b>再生と移動</b><br>• <b>Space</b>: 再生 / 停止<br>• <b>Home</b>: 再生位置を先頭へ<br>• <b>Ctrl + スクロール</b>: 横方向のズーム<br>• <b>Alt + スクロール</b>: 行の高さ<br>• <b>Shift + スクロール</b>: 横スクロール<br><br><b>ツール（ピアノロール）</b><br>• <b>1</b>: 矢印（選択・移動・Mode2 ノード）<br>• <b>2</b> / <b>B</b>: 鉛筆（ノートを描く）<br>• <b>3</b> / <b>P</b>: 鉛筆（ピッチを描く Mode1）<br>• <b>M</b>: Mode2 の切り替え<br>• <b>G</b> / <b>Shift+G</b>: Mode2 ノードを追加 / ピッチを消去<br><br><b>ノート編集とファイル</b><br>• <b>Enter</b> / <b>F2</b> / <b>ダブルクリック</b>: 歌詞を編集<br>• <b>Tab / Shift + Tab</b>: 次 / 前のノートの歌詞を編集<br>• <b>V</b>: ノートに関連する音源のエイリアスを一覧表示<br>• <b>↑ / ↓</b>（<b>Shift + ↑ / ↓</b>）: ±1 半音（±1 オクターブ）移調<br>• <b>← / →</b>（<b>Shift + ← / →</b>）: 前 / 次のノートを選択（選択範囲を広げる）<br>• <b>Alt + ← / →</b>（<b>Shift + Alt + ← / →</b>）: 時間をずらす（±グリッド / ±1 拍）<br>• <b>Ctrl + ← / →</b>: ノートの長さを変更（±グリッド）<br>• <b>Ctrl+A / C / X / V / D</b>: すべて選択 / コピー / 切り取り / 貼り付け / 複製<br>• <b>Ctrl+Z / Ctrl+Y</b>: 元に戻す / やり直し<br>• <b>Ctrl+S / Ctrl+Shift+S / Ctrl+E</b>: 保存 / 名前を付けて保存 / WAV 書き出し<br>• <b>Ctrl+,</b>: 設定 | <b>Delete</b>: 選択を削除
 <p><b>UTAU-RT 0.1.0</b></p><p>A Free and Open Source (FOSS) version of UTAU built natively for Linux, faithful to the classic legacy UTAU workflow and interface.</p><p>Copyright © 2026 VictorSviartkliff. Free software, distributed under the <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License, version 3</a>, with absolutely no warranty.</p><p><b>Credits &amp; Third-Party Libraries:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>world4utau</b> by Ameya (GPL-3.0, built in natively): <a href="https://github.com/studiopomar/w4u-rt">github.com/studiopomar/w4u-rt</a><br>• <b>macres</b> by titinko, from tn_fnds (GPL-3.0, built in natively): <a href="https://github.com/studiopomar/macres-rt">github.com/studiopomar/macres-rt</a><br>• <b>libpyin</b> and <b>libgvps</b> by Kanru Hua (BSD, F0 estimation in macres): <a href="https://github.com/Sleepwalking">github.com/Sleepwalking</a><br>• <b>r8brain-free-src</b> by Aleksey Vaneev (MIT, sample rate conversion): <a href="https://github.com/avaneev/r8brain-free-src">github.com/avaneev/r8brain-free-src</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UtauV</b> (MIT, fork of OpenUtau): the harmony generator and the AutoPitch pipeline are ported from it: <a href="https://github.com/emeraldsingers/UtauV">github.com/emeraldsingers/UtauV</a><br>• <b>AutoPitch Curve</b> model by asoqwer: downloaded from the UtauV package list when installed in Features<br>• <b>ONNX Runtime</b> by Microsoft (MIT): runs the AutoPitch model, downloaded when installed: <a href="https://github.com/microsoft/onnxruntime">github.com/microsoft/onnxruntime</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>	<p><b>UTAU-RT 0.1.0</b></p><p>Linux 向けにネイティブで作られた、フリーでオープンソース (FOSS) の UTAU。従来の UTAU の操作とインターフェースを受け継いでいます。</p><p>Copyright © 2026 VictorSviartkliff. <a href="https://www.gnu.org/licenses/gpl-3.0.html">GNU General Public License バージョン 3</a> の下で配布される自由ソフトウェアです。いかなる保証もありません。</p><p><b>クレジットと外部ライブラリ:</b><br>• <b>Tainah</b> by Studio Pomar (built in natively, LGPL-3.0): <a href="https://github.com/studiopomar/Tainah-rt">github.com/studiopomar/Tainah-rt</a><br>• <b>world4utau</b>（飴屋氏作、GPL-3.0、ネイティブ統合）: <a href="https://github.com/studiopomar/w4u-rt">github.com/studiopomar/w4u-rt</a><br>• <b>macres</b>（titinko 氏作、tn_fnds 派生、GPL-3.0、ネイティブ統合）: <a href="https://github.com/studiopomar/macres-rt">github.com/studiopomar/macres-rt</a><br>• <b>libpyin</b>・<b>libgvps</b>（Kanru Hua 氏作、BSD、macres の F0 推定）: <a href="https://github.com/Sleepwalking">github.com/Sleepwalking</a><br>• <b>r8brain-free-src</b>（Aleksey Vaneev 氏作、MIT、サンプリングレート変換）: <a href="https://github.com/avaneev/r8brain-free-src">github.com/avaneev/r8brain-free-src</a><br>• <b>wavtool-yawu</b> by StarBrilliant (m13253, LGPL-3.0): <a href="https://github.com/m13253/wavtool-yawu">github.com/m13253/wavtool-yawu</a><br>• <b>miniaudio</b> by David Reid (mackron, MIT-0 / Unlicense): <a href="https://github.com/mackron/miniaudio">github.com/mackron/miniaudio</a><br>• <b>Qt 6</b> by The Qt Company (LGPL-3.0 / GPL-3.0): <a href="https://www.qt.io/">qt.io</a><br>• <b>UTAU Colours 2023</b> by HowlingFoxRouko, based on <b>utaucolors</b> by Ameya-P (color theme format; UTAU-RT reads and writes its theme lists): <a href="https://github.com/HowlingFoxRouko/UtauColours2023">github.com/HowlingFoxRouko/UtauColours2023</a><br>• <b>yaml-cpp</b> by Jesse Beder (MIT, .ustx import): <a href="https://github.com/jbeder/yaml-cpp">github.com/jbeder/yaml-cpp</a><br>• <b>UtauV</b>（MIT、OpenUtau の派生）: ハーモニー生成と AutoPitch の処理を移植: <a href="https://github.com/emeraldsingers/UtauV">github.com/emeraldsingers/UtauV</a><br>• <b>AutoPitch Curve</b> モデル（asoqwer 氏作）: 機能ウィンドウでのインストール時に UtauV のパッケージ一覧からダウンロード<br>• <b>ONNX Runtime</b>（Microsoft、MIT）: AutoPitch モデルの実行用、インストール時にダウンロード: <a href="https://github.com/microsoft/onnxruntime">github.com/microsoft/onnxruntime</a><br>• <b>UTAU</b> by Ameya/Ayame (classic .ust / oto.ini format inspiration): <a href="https://utau2008.xrea.jp/">utau2008.xrea.jp</a></p>
 Vibrato	ビブラート
 Layers	レイヤー
@@ -444,3 +428,72 @@ Compresses whatever strays further than this from the note.	ノートからこ�
 Listen	試聴
 Stop	停止
 Apply	適用
+ACPT: preutterance, overlap and STP written to %1 note(s).	ACPT: 先行発声・オーバーラップ・STP を %1 個のノートに書き込みました。
+P2P3: %1 crossfade(s) shaped.	P2P3: %1 箇所のクロスフェードを設定しました。
+P1P4: %1 crossfade(s) shaped.	P1P4: %1 箇所のクロスフェードを設定しました。
+&Envelopes	エンベロープ(&E)
+Write Automatic Parameters (ACPT)	自動パラメータを書き込む (ACPT)
+Crossfade with P2 and P3 (P2P3)	P2 と P3 でクロスフェード (P2P3)
+Crossfade with P1 and P4 (P1P4)	P1 と P4 でクロスフェード (P1P4)
+Optimize Crossfades (OPT)	クロスフェードを最適化 (OPT)
+Crossfade between notes with envelope points P2 and P3	エンベロープの P2 と P3 でノート間をクロスフェード
+Crossfade between notes with envelope points P1 and P4\n(same sound as P2P3, the points are placed differently)	エンベロープの P1 と P4 でノート間をクロスフェード\n（音は P2P3 と同じで、点の位置だけが違います）
+Minimap	ミニマップ
+Click or drag to move through the song, drag the sides of the box to zoom	クリックまたはドラッグで曲内を移動、枠の左右をドラッグでズーム
+Aliases Under Notes	ノートの下にエイリアスを表示
+Entries of the voicebank's oto.ini that sing this note	このノートに使われる oto.ini のエントリ
+no alias	エイリアスなし
+Not in the voicebank: the built-in vowel sings it	音源にありません。内蔵の母音で歌います
+Holds %1	%1 を伸ばす
+Lyrics written to %1 note(s).	%1 個のノートに歌詞を書き込みました。
+Lyrics written to %1 note(s); %2 left over: select more notes.	%1 個のノートに歌詞を書き込みました。%2 個余っています。ノートをもっと選択してください。
+Lyrics of the selected notes, in order. Edit and press Enter. A lyric with spaces goes between quotes: "a k"	選択したノートの歌詞（順番どおり）。編集して Enter を押します。空白を含む歌詞は引用符で囲みます: "a k"
+Volume Leveling (P: 0..100)	音量の均一化 (P: 0..100)
+The voicebank has no alias related to "%1".	「%1」に関連するエイリアスが音源にありません。
+auto	自動
+Auto	自動
+Auto (%1 ms)	自動 (%1 ms)
+Envelopes and crossfades reset to default.	エンベロープとクロスフェードを初期値に戻しました。
+No crossfade here: the notes must touch each other.	クロスフェードがありません。ノートが隣り合っている必要があります。
+%1 crossfade(s), from %2 to %3 ms.	クロスフェード %1 個、%2～%3 ms。
+Select the notes first.	先にノートを選択してください。
+Envelope shape applied to %1 note(s).	%1 個のノートにエンベロープの形を適用しました。
+Optimize for the Note Lengths	ノートの長さに合わせて最適化
+Automatic (oto.ini)	自動 (oto.ini)
+Longer (+10 ms)	長く (+10 ms)
+Shorter (-10 ms)	短く (-10 ms)
+Fixed Length	固定の長さ
+Other...	その他...
+Crossfade length (ms):	クロスフェードの長さ (ms):
+Part of the Shorter Note	短い方のノートに対する割合
+Envelope of the Selected Notes	選択したノートのエンベロープ
+Flat	平坦
+Soft Attack	柔らかい立ち上がり
+Soft Ending	柔らかい終わり
+Crescendo	クレッシェンド
+Decrescendo	デクレッシェンド
+Accent	アクセント
+Writes into each note the preutterance, overlap and STP being used,\nso they can be edited. The sound does not change; RESET undoes it.	使用中の先行発声・オーバーラップ・STP を各ノートに書き込み、\n編集できるようにします。音は変わりません。RESET で元に戻ります。
+Optimizes the crossfades: gives each one a length in proportion to its two notes,\nwithin what the voicebank allows, and shapes the envelopes	クロスフェードを最適化：音源の許す範囲で、前後のノートの長さに比例した長さにし、\nエンベロープを整えます
+Resets the envelopes, crossfades, preutterance and STP to automatic	エンベロープ・クロスフェード・先行発声・STP を自動に戻します
+Crossfade lengths and envelope shapes. With two or more notes selected\nit acts on them, otherwise on the whole layer	クロスフェードの長さとエンベロープの形。ノートを 2 つ以上選択すると\nそのノートに、それ以外はレイヤー全体に適用します
+Preutterance: how long before the note its sample starts. Step below 0 for automatic	先行発声：ノートのどれだけ前にサンプルが始まるか。0 より下げると自動
+Overlap: crossfade with the previous note. Step below 0 for automatic	オーバーラップ：前のノートとのクロスフェード。0 より下げると自動
+STP: how much of the start of the sample is skipped	STP：サンプルの先頭を飛ばす長さ
+Preutt.:	先行発声:
+Overlap:	オーバーラップ:
+STP:	STP:
+Small	小
+Medium	中
+Large	大
+Hide Minimap	ミニマップを隠す
+Drag up or down (Shift: finer). Double-click: default	上下にドラッグ（Shift で微調整）。ダブルクリックで初期値
+Portamento	ポルタメント
+Length	長さ
+Depth	深さ
+Period	周期
+Phase	位相
+Fade in	フェードイン
+Fade out	フェードアウト
+Offset	オフセット
+Vol link	音量連動

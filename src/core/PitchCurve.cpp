@@ -255,6 +255,29 @@ bool arePitchNeighbors(const std::vector<Note>& sortedNotes, size_t noteIndex, d
            areAdjacent(sortedNotes[noteIndex], sortedNotes[noteIndex - 1], tempo);
 }
 
+bool isContinuationLyric(const std::string& lyric) {
+    return lyric == "+" || lyric == "-" || lyric == "+~" || lyric == "+*";
+}
+
+bool isTiedToPrevious(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo) {
+    if (noteIndex == 0 || noteIndex >= sortedNotes.size()) return false;
+    const Note& cur = sortedNotes[noteIndex];
+    const Note& prev = sortedNotes[noteIndex - 1];
+    if (!isContinuationLyric(cur.lyric) || prev.lyric.empty() || isRest(prev)) return false;
+    const int gapTicks = cur.startTick - (prev.startTick + prev.lengthTicks);
+    return gapTicks >= -20 && (gapTicks <= 0 || ticksToSec(gapTicks, tempo) <= 0.025);
+}
+
+void snapMode2Starts(std::vector<Note>& sortedNotes, double tempo, size_t first, size_t count) {
+    for (size_t i = first; i < sortedNotes.size() && i - first < count; ++i) {
+        Note& note = sortedNotes[i];
+        if (note.pitchPoints.empty() || std::abs(note.pbsPitchSemis) > 1e-6) continue;
+        if (arePitchNeighbors(sortedNotes, i, tempo)) {
+            note.pbsPitchSemis = static_cast<double>(sortedNotes[i - 1].noteNum - note.noteNum);
+        }
+    }
+}
+
 double evaluatePitchAtTime(const std::vector<Note>& sortedNotes, size_t noteIndex,
                            double timeSec, double tempo, bool mode2) {
     if (noteIndex >= sortedNotes.size()) return 60.0;
@@ -277,14 +300,20 @@ double pitchLineAtTime(const std::vector<Note>& sortedNotes, size_t noteIndex,
         const auto takesOverAt = [&](size_t i) {
             return (noteStartMs(sortedNotes[i], tempo) + takeoverMs(sortedNotes, i, tempo)) / 1000.0;
         };
-        // The next note may be past a short rest, which has no pitch of its own.
-        size_t next = noteIndex + 1;
-        while (next < sortedNotes.size() && isRest(sortedNotes[next])) ++next;
-        if (next < sortedNotes.size() && timeSec >= takesOverAt(next)) {
+        // A note extended by "+" sounds through several others, so this can go more than one ahead.
+        while (true) {
+            // The next note may be past a short rest, which has no pitch of its own.
+            size_t next = owner + 1;
+            while (next < sortedNotes.size() && isRest(sortedNotes[next])) ++next;
+            if (next >= sortedNotes.size() || timeSec < takesOverAt(next)) break;
             owner = next;
-        } else {
+        }
+        if (owner == noteIndex) {
             while (arePitchNeighbors(sortedNotes, owner, tempo) && timeSec < takesOverAt(owner)) --owner;
         }
+    } else {
+        while (isTiedToPrevious(sortedNotes, owner + 1, tempo) &&
+               timeSec >= noteStartMs(sortedNotes[owner + 1], tempo) / 1000.0) ++owner;
     }
     return evaluatePitchAtTime(sortedNotes, owner, timeSec, tempo, mode2) +
            vibratoCentsAtTime(sortedNotes[owner], timeSec, tempo) / 100.0;

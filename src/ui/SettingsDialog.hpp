@@ -38,6 +38,9 @@ struct AppSettings {
     bool auditionOnClick = true;
     bool followPlayhead = true;
     bool followContinuous = true; ///< Smooth scrolling instead of page flips
+    bool showMinimap = true;
+    int minimapHeight = 64;
+    bool showAliases = true;
     bool envelopeLink = true;
     int undoSteps = 128;          ///< Undo history depth
     int autosaveMinutes = 0;      ///< 0 = autosave off

@@ -217,6 +217,12 @@ void YawuWavtool::appendSegment(std::vector<float>& mixBuffer, size_t& prevEndSa
 
     const size_t edgeFade = std::min<size_t>(mixLen / 4, static_cast<size_t>(std::llround(0.005 * sampleRate)));
     core::Envelope effEnv = seg.envelope;
+    if (!seg.fadeOutTail && effEnv.p4 > 0.0 && effEnv.p3 <= 0.0) {
+        // P1P4 crossfade: the same fade-out as P2P3, held by the outer point.
+        effEnv.p3 = effEnv.p4;
+        effEnv.v3 = effEnv.v4;
+        effEnv.p4 = 0.0;
+    }
     if (!seg.fadeOutTail && effEnv.p4 <= 0.0) {
         effEnv.v4 = effEnv.v3;
     }

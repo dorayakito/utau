@@ -7,11 +7,16 @@
 #include "core/Models.hpp"
 
 #include <QOpenGLWidget>
+#include <cstdint>
+#include <functional>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class QLineEdit;
 class QScrollBar;
+class QTreeWidget;
 
 namespace utau::ui {
 
@@ -40,7 +45,21 @@ public:
 
     explicit PianoRollWidget(QWidget* parent = nullptr);
 
+    /// Which oto.ini entries sing a note, resolved by the engine.
+    struct NoteAlias {
+        QString label;   ///< Drawn under the note
+        QString detail;  ///< With sample files and timing (tooltip)
+        bool missing = false; ///< Not in the voicebank
+    };
+
     void setCrossfades(std::vector<Crossfade> crossfades);
+    void setNoteAliases(std::unordered_map<int, NoteAlias> aliases);
+    const NoteAlias* noteAlias(int noteId) const;
+    struct AliasChoice { QString alias, file; };
+    /// Finds oto.ini aliases for a lyric being typed: (text, note, previous lyric, related ones too).
+    using AliasSource = std::function<std::vector<AliasChoice>(const QString&, const core::Note&, const std::string&, bool)>;
+    void setAliasSource(AliasSource source) { m_aliasSource = std::move(source); }
+    void setShowAliases(bool on) { m_showAliases = on; update(); }
     /// When on, editing the end of a note's envelope mirrors onto the start of the next
     /// adjacent note (and vice versa), and crossfade drags also shape both envelopes.
     void setEnvelopeLink(bool on) { m_envelopeLink = on; }
@@ -87,6 +106,26 @@ public:
     void setFollowContinuous(bool continuous) { m_followContinuous = continuous; }
     int playheadTick() const { return m_playheadTick; }
 
+    // For the minimap: what is on screen, how to move it, and what to draw.
+    struct ViewRange {
+        double startTick = 0.0, endTick = 0.0;
+        double topPitch = 0.0, bottomPitch = 0.0;
+    };
+    ViewRange viewRange() const;
+    int contentEndTick() const; ///< End of the scrollable timeline, every visible layer included
+    void scrollViewTo(double startTick);
+    void scrollViewToPitch(double topPitch);
+    /// Zooms so that the view spans these ticks. At a zoom limit the start stays, or the end if `keepEnd`.
+    void zoomViewTo(double startTick, double endTick, bool keepEnd);
+    struct OverviewStyle {
+        QColor background, line, note, frame, accent, playhead;
+        bool dark = false;
+    };
+    OverviewStyle overviewStyle() const;
+    const std::vector<GhostTrack>& ghostTracks() const { return m_ghostTracks; }
+    /// Changes whenever the notes or colors shown in the minimap do.
+    std::uint64_t overviewRevision() const;
+
     void setHorizontalZoom(double pixelsPerBeat);
     double horizontalZoom() const { return m_pixelsPerBeat; }
 
@@ -107,6 +146,8 @@ signals:
     void noteAuditionRequested(const core::Note& note);
     void keyAuditionRequested(int midiNote);
     void playheadMoved(int tick);
+    void crossfadeMenuRequested(int nextNoteId, const QPoint& globalPos); ///< Right click in the Crossfade lane
+    void viewPainted(); ///< After every repaint: scroll, zoom, notes or playhead may have changed
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -118,6 +159,7 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
     bool event(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override; ///< Keys of the inline lyric editor
 
 private:
     enum class DragMode { None, Move, ResizeRight, RubberBand, PitchPoint, DrawPitch, DrawNewNote, ParamEdit,
@@ -151,6 +193,16 @@ private:
     void zoomVerticallyAt(double steps, double anchorY);
     void beginInlineLyricEdit(int noteId);
     void commitInlineLyricEdit();
+    void placeInlineLyricEdit();
+    /// Fills the alias list under the lyric editor; `related` lists what goes with the lyric (V key).
+    void showAliasChoices(bool related);
+    void moveAliasChoice(int step);
+    /// Selects the next (+1) or previous (-1) note in time; `extend` grows the selection instead.
+    void selectAdjacentNote(int dir, bool extend);
+    /// Tab: edits the lyric of the next / previous note that is not a rest.
+    void editAdjacentLyric(int dir);
+    void revealNote(int noteId);
+    std::vector<const core::Note*> notesByTime() const;
 
     // mousePressEvent is dispatched to these, one per interaction area / tool.
     void pressRuler(const QPoint& pos);
@@ -158,7 +210,6 @@ private:
     void pressNoteOrPitchPoint(QMouseEvent* event);
     void beginDrawPitch(QMouseEvent* event);
     void beginDrawNote(const QPoint& pos);
-    void showCrossfadeMenu(int xfIdx, const QPoint& pos);
     void showGridContextMenu(const QPoint& pos);
     void showPitchPointMenu(core::Note& note, int ptIdx, const QPoint& pos);
     void showNoteMenu(core::Note& note, const QPoint& pos);
@@ -204,6 +255,16 @@ private:
     bool hitTestEnvelopePoint(const QPoint& pos, int& outNoteId, int& outPointIdx) const;
     int hitTestCrossfadeHandle(const QPoint& pos) const;
     core::Note* adjacentNote(const core::Note& note, bool next);
+    /// Notes joined by "+": they sound as one, so only the first has an attack and the last a release.
+    struct Ties {
+        std::unordered_set<int> toPrevious, toNext; ///< Note ids
+        bool hidesPoint(int noteId, int pointIdx) const {
+            return pointIdx <= 3 ? toPrevious.count(noteId) > 0 : toNext.count(noteId) > 0;
+        }
+        /// The note's envelope without the parts that do not sound.
+        core::Envelope audible(const core::Note& note) const;
+    };
+    Ties findTies() const;
     void setEnvelopePointFromPos(core::Note& note, int pointIdx, const QPoint& pos);
     void linkEnvelopeNeighbors(const core::Note& edited, int pointIdx);
     void setCrossfadeLength(int crossfadeIdx, double lengthMs);
@@ -227,6 +288,9 @@ private:
     double m_activeTrackOpacity = 1.0;
     std::vector<core::Note> m_clipboard;
     std::set<int> m_selectedIds;
+    int m_selectAnchorId = -1; ///< Fixed end of a Shift+arrow selection
+    std::unordered_map<int, NoteAlias> m_noteAliases;
+    bool m_showAliases = true;
     int m_selectedNoteId = -1;
 
     EditTool m_tool = EditTool::Select;
@@ -257,6 +321,9 @@ private:
     QScrollBar* m_vScroll = nullptr;
     QLineEdit* m_inlineEdit = nullptr;
     int m_inlineEditNoteId = -1;
+    QTreeWidget* m_aliasList = nullptr; ///< Suggestions of the lyric editor
+    AliasSource m_aliasSource;
+    double m_aliasWheelPx = 0.0; ///< Part of a pixel left over from the wheel
 
     DragMode m_dragMode = DragMode::None;
     int m_dragNoteId = -1;

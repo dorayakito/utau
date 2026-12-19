@@ -63,6 +63,19 @@ void pitchCurveExtentMs(const std::vector<Note>& sortedNotes, size_t noteIndex, 
 /// there is no real gap between them.
 bool arePitchNeighbors(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo);
 
+/// True for the lyrics that extend the note before them ("+", "-", and OpenUtau's "+~" and "+*").
+bool isContinuationLyric(const std::string& lyric);
+
+/// True when the note extends the one right before it: the two are sung as a single sound, with
+/// the phoneme of the first. Chains ("a" "+" "+") are tied link by link.
+bool isTiedToPrevious(const std::vector<Note>& sortedNotes, size_t noteIndex, double tempo);
+
+/// Classic UTAU ignores the height of a note's first Mode2 point (PBS) when another note is sung
+/// right before it: the curve starts at that note's pitch. Files therefore leave it out or at 0.
+/// Fills it in for `count` notes from `first`; any other height is a deliberate jump and is kept.
+void snapMode2Starts(std::vector<Note>& sortedNotes, double tempo, size_t first = 0,
+                     size_t count = static_cast<size_t>(-1));
+
 /// The pitch that sounds at `timeSec` while `noteIndex` is being rendered, vibrato included: that
 /// of the note that owns the instant. In Mode2 a note takes over where its curve starts (before
 /// its own start), so this can be the previous or the next note. Same line the piano roll draws.

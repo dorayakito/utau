@@ -115,7 +115,7 @@ void MainWindow::runUtauPlugin(const core::UtauPluginInfo& plugin) {
         return;
     }
 
-    if (!core::applyPluginTempUst(tmpFile.string(), sorted, targetIndices, &err)) {
+    if (!core::applyPluginTempUst(tmpFile.string(), sorted, targetIndices, &err, m_project.tempo)) {
         QMessageBox::warning(this, T("Plugin Output Error"), QString::fromStdString(err));
         return;
     }

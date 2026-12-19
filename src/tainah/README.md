@@ -15,4 +15,5 @@ external executable, shared library or download is involved.
   state is per thread, so there is no global WORLD lock); the analysis caches are
   bounded (memory LRU by bytes, disk capped at 2 GB) and `lt_cache_disk_usage` /
   `lt_cache_clear_disk` back Tools > Clear Cache
-- `Tainah.yaml` documents the engine flags.
+- `Tainah.yaml` documents the engine flags. The `P` flag (volume leveling between samples) is applied
+  by UTAU-RT to the engine's output, in `src/audio/Resampler.cpp`

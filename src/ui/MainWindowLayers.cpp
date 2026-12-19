@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/MainWindow.hpp"
 #include "ui/Translator.hpp"
+#include "ui/KnobWidget.hpp"
 #include "ui/PianoRollWidget.hpp"
 
 #include <QAction>
@@ -18,7 +19,6 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QSlider>
 #include <QVBoxLayout>
 #include <QWidgetAction>
 
@@ -93,92 +93,59 @@ void MainWindow::onLayerContextMenu(const QPoint& pos) {
     auto& track = m_project.tracks[static_cast<size_t>(idx)];
     QMenu menu(this);
 
-    // Volume slider action
-    auto* volWidget = new QWidget(&menu);
-    auto* volLayout = new QVBoxLayout(volWidget);
-    volLayout->setContentsMargins(10, 4, 10, 4);
-    volLayout->setSpacing(2);
-    const int initVol = static_cast<int>(std::lround(std::clamp(track.volume, 0.0, 2.0) * 100.0));
-    auto* volLabel = new QLabel(T("Volume: %1%").arg(initVol), volWidget);
-    auto* volSlider = new QSlider(Qt::Horizontal, volWidget);
-    volSlider->setRange(0, 200);
-    volSlider->setValue(initVol);
-    volSlider->setMinimumWidth(160);
-    volLayout->addWidget(volLabel);
-    volLayout->addWidget(volSlider);
-    auto* volAction = new QWidgetAction(&menu);
-    volAction->setDefaultWidget(volWidget);
-    menu.addAction(volAction);
-
-    connect(volSlider, &QSlider::valueChanged, this, [this, idx, volLabel](int v) {
-        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-        m_project.tracks[static_cast<size_t>(idx)].volume = v / 100.0;
-        volLabel->setText(T("Volume: %1%").arg(v));
-        setDirty(true);
-    });
-
-    // Pan slider action
-    auto* panWidget = new QWidget(&menu);
-    auto* panLayout = new QVBoxLayout(panWidget);
-    panLayout->setContentsMargins(10, 4, 10, 4);
-    panLayout->setSpacing(2);
-    const int initPan = static_cast<int>(std::lround(std::clamp(track.pan, -1.0, 1.0) * 100.0));
-    auto* panLabel = new QLabel(formatPanLabel(initPan), panWidget);
-    auto* panSlider = new QSlider(Qt::Horizontal, panWidget);
-    panSlider->setRange(-100, 100);
-    panSlider->setValue(initPan);
-    panSlider->setMinimumWidth(160);
-    panLayout->addWidget(panLabel);
-    panLayout->addWidget(panSlider);
-    auto* panAction = new QWidgetAction(&menu);
-    panAction->setDefaultWidget(panWidget);
-    menu.addAction(panAction);
-
-    connect(panSlider, &QSlider::valueChanged, this, [this, idx, panLabel](int v) {
-        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-        m_project.tracks[static_cast<size_t>(idx)].pan = v / 100.0;
-        panLabel->setText(formatPanLabel(v));
-        setDirty(true);
-    });
-
+    // Volume, pan and opacity, side by side
+    auto* mixWidget = new QWidget(&menu);
+    auto* mixLayout = new QHBoxLayout(mixWidget);
+    mixLayout->setContentsMargins(8, 6, 8, 6);
+    mixLayout->setSpacing(4);
+    const auto addKnob = [&](int min, int max, double value, int defaultValue, QString (*format)(int),
+                             std::function<void(core::Track&, int)> apply) {
+        auto* column = new QVBoxLayout();
+        column->setSpacing(2);
+        auto* knob = new KnobWidget(mixWidget);
+        knob->setRange(min, max);
+        knob->setValue(static_cast<int>(std::lround(value * 100.0)));
+        knob->setDefaultValue(defaultValue);
+        knob->setToolTip(T("Drag up or down (Shift: finer). Double-click: default"));
+        auto* label = new QLabel(format(knob->value()), mixWidget);
+        label->setAlignment(Qt::AlignCenter);
+        // Room for the longest text, so that nothing moves while turning.
+        int textWidth = 0;
+        for (int v : {min, 0, max}) textWidth = std::max(textWidth, label->fontMetrics().horizontalAdvance(format(v)));
+        label->setMinimumWidth(textWidth + 8);
+        column->addWidget(knob, 0, Qt::AlignHCenter);
+        column->addWidget(label);
+        mixLayout->addLayout(column);
+        connect(knob, &KnobWidget::valueChanged, this, [this, idx, label, format, apply](int v) {
+            if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
+            apply(m_project.tracks[static_cast<size_t>(idx)], v);
+            label->setText(format(v));
+            setDirty(true);
+        });
+    };
+    addKnob(0, 200, track.volume, 100, [](int v) { return T("Volume: %1%").arg(v); },
+            [](core::Track& tr, int v) { tr.volume = v / 100.0; });
+    addKnob(-100, 100, track.pan, 0, formatPanLabel, [](core::Track& tr, int v) { tr.pan = v / 100.0; });
+    addKnob(10, 100, track.opacity, 100, [](int v) { return T("Opacity: %1%").arg(v); },
+            [this, idx, item](core::Track& tr, int v) {
+                tr.opacity = v / 100.0;
+                item->setIcon(makeLayerSwatchIcon(tr.color, tr.opacity));
+                if (idx == m_project.activeTrackIndex) {
+                    m_pianoRoll->setActiveTrackAppearance(QColor(QString::fromStdString(tr.color)), tr.opacity);
+                } else {
+                    updateGhostTracks();
+                }
+            });
+    auto* mixAction = new QWidgetAction(&menu);
+    mixAction->setDefaultWidget(mixWidget);
+    menu.addAction(mixAction);
     menu.addSeparator();
-
-    // Opacity slider action
-    auto* opWidget = new QWidget(&menu);
-    auto* opLayout = new QVBoxLayout(opWidget);
-    opLayout->setContentsMargins(10, 4, 10, 4);
-    opLayout->setSpacing(2);
-    const int initOp = static_cast<int>(std::lround(std::clamp(track.opacity, 0.1, 1.0) * 100.0));
-    auto* opLabel = new QLabel(T("Opacity: %1%").arg(initOp), opWidget);
-    auto* opSlider = new QSlider(Qt::Horizontal, opWidget);
-    opSlider->setRange(10, 100);
-    opSlider->setValue(initOp);
-    opSlider->setMinimumWidth(160);
-    opLayout->addWidget(opLabel);
-    opLayout->addWidget(opSlider);
-    auto* opAction = new QWidgetAction(&menu);
-    opAction->setDefaultWidget(opWidget);
-    menu.addAction(opAction);
-
-    connect(opSlider, &QSlider::valueChanged, this, [this, idx, item, opLabel](int v) {
-        if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
-        auto& tr = m_project.tracks[static_cast<size_t>(idx)];
-        tr.opacity = v / 100.0;
-        opLabel->setText(T("Opacity: %1%").arg(v));
-        item->setIcon(makeLayerSwatchIcon(tr.color, tr.opacity));
-        if (idx == m_project.activeTrackIndex) {
-            m_pianoRoll->setActiveTrackAppearance(QColor(QString::fromStdString(tr.color)), tr.opacity);
-        } else {
-            updateGhostTracks();
-        }
-        setDirty(true);
-    });
 
     QAction* colorAct = menu.addAction(T("Choose Color..."));
     connect(colorAct, &QAction::triggered, this, [this, idx]() { chooseLayerColor(idx); });
 
     menu.addSeparator();
-    QAction* resetMixAct = menu.addAction(T("Reset Volume & Pan"));
+    QAction* resetMixAct = menu.addAction(T("Reset Volume & Pan").replace("&", "&&")); // a single & marks a shortcut
     connect(resetMixAct, &QAction::triggered, this, [this, idx]() {
         if (static_cast<size_t>(idx) >= m_project.tracks.size()) return;
         m_project.tracks[static_cast<size_t>(idx)].volume = 1.0;

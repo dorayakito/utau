@@ -8,11 +8,14 @@
 
 - **Classic UTAU Workflow & Piano Roll:**
   - 2-row compact toolbar, OpenGL-accelerated Piano Roll, playhead click/scrubbing, and multi-selection with batch editing and full Undo/Redo history.
-  - **Pitch & Expression:** Mode1 freehand pitch drawing, Mode2 pitch control points (`PBS`/`PBW`/`PBY`/`PBM`) with automatic note-to-note portamento connections, Volume Envelope (`p1..p5`, `v1..v5`) rendered directly on notes, and Auto Crossfade (`ACPT`) using real `oto.ini` overlap/preutterance values.
+  - **Pitch & Expression:** Mode1 freehand pitch drawing, Mode2 pitch control points (`PBS`/`PBW`/`PBY`/`PBM`) with automatic note-to-note portamento connections, Volume Envelope (`p1..p5`, `v1..v5`) rendered directly on notes, and the classic envelope buttons: `ACPT` (writes the preutterance, overlap and STP in use into the notes), `P2P3` and `P1P4` (crossfades), `OPT` (crossfade lengths in proportion to the notes, within what the `oto.ini` allows) and `RESET` (everything back to automatic). The `Crossfade` menu sets lengths (longer, shorter, fixed, percentage) and envelope shapes, and the `Crossfade` lane shows the envelope points of each transition. The buttons and the menu act on the selected notes when two or more are selected, and on the whole layer otherwise.
   - **Vibrato:** OpenUtau-style vibrato (length, period, depth, fade in/out, phase shift, drift) plus **Volume Link**, which makes the volume follow the vibrato. The vibrato is drawn on the pitch curve exactly as it is rendered.
   - **Parameter Lanes (footer):** Intensity, Velocity, Modulation, Envelope, PitchBend (smooth freehand strokes), **Crossfade** (drag each transition's length, shown in ms, so the notes stay uncluttered) and Resampler Flags (`g`, `B`, `T`, `A`, `W`, `F`, `C`, etc.). The lane selector sits in the footer, next to the lanes.
   - **Navigation:** `Ctrl` + wheel (or pinch) zooms horizontally, `Alt` + wheel changes the row height of the notes and keyboard, `Shift` + wheel scrolls sideways.
-  - **Note Inspector:** single-column form with sliders and spin boxes side by side for every per-note value.
+  - **Minimap:** an overview above the piano roll with the notes of every visible layer, the part on screen and the playhead. Click or drag to move, drag the sides of the box to zoom (`View -> Minimap` hides it).
+  - **Lyrics from the keyboard:** `Enter` edits the selected note, `Tab` / `Shift+Tab` go on to the next / previous one, and the `Lyric` field shows the lyrics of the whole selection for batch editing. Typing a lyric suggests aliases from the `oto.ini` (kana or romaji); `V` lists every alias related to the selected note.
+  - **Aliases:** the `oto.ini` entries that sing each note (VC transitions included) appear under it, with the sample file in the tooltip and in the inspector (`View -> Aliases Under Notes`).
+  - **Note Inspector:** knobs and number boxes for every per-note value, with the preutterance, overlap and STP in use.
 - **Multitrack Arrangement Layers:**
   - Multiple arrangement layers with ghost note preview, Mute/Solo/Ghost toggles, drag-and-drop reordering, opacity, a click on the color square to recolor a layer, and right-click Volume and Stereo Pan controls.
   - All layers and their settings are saved in the `.ust` file, and Undo/Redo covers the whole project (every layer, tempo, flags and layer settings).
@@ -21,12 +24,12 @@
   - `.ust` import/export and **OpenUtau `.ustx` import** (`File -> Import .ustx`): every voice part becomes a layer, with notes, lyrics, tempo, pitch points and vibrato (Volume Link included). Features `.ust` cannot hold (tempo changes, expression curves, singer) are listed in a report after the import.
   - Recursive `oto.ini` loading, `.frq` frequency tables, `prefix.map` editor (`Tools -> Prefix Map...`), and clickable Voicebank Profile (`character.txt` + `readme.txt`).
   - Built-in Japanese **Romaji / Hiragana / CV / VCV** phonemizer with an **Auto VCV** toggle (`Tools -> Auto VCV`).
-  - Built-in **Oto Editor** with draggable waveform markers, slice auditioning, and `Q/W/E/R/T` keyboard shortcuts.
+  - Built-in **Oto Editor** with draggable waveform markers, slice auditioning, and `Q/W/E/R/T` keyboard shortcuts (hold the key and the marker follows the mouse).
 - **Legacy UTAU Plugin Support:**
   - Discovers `plugin.txt` plugins and exchanges `#SETTING`, `#PREV`, `#0000`.., `#NEXT`, `#DELETE`, and `#INSERT` sections (supporting Linux scripts/binaries and Windows `.exe` plugins via Wine). Every run asks for confirmation first.
 - **Real-Time Linux Audio & Pluggable Engines:**
   - Stereo playback via `miniaudio` (PulseAudio / PipeWire / ALSA) and 16-bit mono/stereo WAV export.
-  - The **Tainah** resampler (WORLD-based) is built into UTAU-RT and runs in-process, with no external binary or library. The classic **world4utau (w4u)** and **macres** resamplers are built in the same way: they run in memory, in parallel, and write no analysis files next to the voicebank. A built-in **TD-PSOLA** resampler is also available. **wavtool-yawu** is the default wavtool. External classic UTAU resamplers and wavtools are also supported.
+  - The **Tainah** resampler (WORLD-based) is built into UTAU-RT and runs in-process, with no external binary or library. The classic **world4utau (w4u)** and **macres** resamplers are built in the same way: they run in memory, in parallel, and write no analysis files next to the voicebank. A built-in **TD-PSOLA** resampler is also available. **wavtool-yawu** is the default wavtool. External classic UTAU resamplers and wavtools are also supported. Tainah evens out the volume between samples; the `P` flag sets how much (0 to 100, 86 by default, as in world4utau).
   - Rendered notes are cached in memory (LRU with a size budget) and voice analysis is cached on disk under `~/.cache/utau-rt`, with a size cap.
   - Recordings at other sample rates are converted with **r8brain** (band-limited, no aliasing).
 - **Tools and optional features:**

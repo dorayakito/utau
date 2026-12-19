@@ -39,6 +39,7 @@ struct ResampleRequest {
     /// Largest stretch the PSOLA resampler may apply to a vowel (1.5 = 1.5x slower than recorded).
     /// Beyond it, BuiltinResampler delegates to Tainah. 0 = no limit.
     double maxStretch = 0.0;
+    bool levelVoice = true; ///< Tainah: even out the volume between samples (P flag)
 };
 
 class IResampler {

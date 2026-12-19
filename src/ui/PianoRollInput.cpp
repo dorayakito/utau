@@ -7,9 +7,13 @@
 #include <QScrollBar>
 
 #include <QKeyEvent>
+#include <QHelpEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QNativeGestureEvent>
+#include <QToolTip>
+#include <QTreeWidget>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -39,7 +43,7 @@ void PianoRollWidget::mousePressEvent(QMouseEvent* event) {
             return;
         }
         if (event->button() == Qt::RightButton) {
-            showCrossfadeMenu(xfIdx, pos);
+            emit crossfadeMenuRequested(m_crossfades[static_cast<size_t>(xfIdx)].nextNoteId, mapToGlobal(pos));
             return;
         }
     }
@@ -94,26 +98,6 @@ void PianoRollWidget::pressParamLane(QMouseEvent* event) {
         emit noteSelected(envNoteId);
         update();
     }
-}
-
-void PianoRollWidget::showCrossfadeMenu(int xfIdx, const QPoint& pos) {
-    const int nextId = m_crossfades[static_cast<size_t>(xfIdx)].nextNoteId;
-    QMenu menu(this);
-    menu.addAction(T("Reset Crossfade to oto.ini"), [this, nextId]() {
-        if (auto* n = findNoteById(nextId)) {
-            n->voiceOverlapOverrideMs.reset();
-            emit notesChanged();
-            update();
-        }
-    });
-    menu.addAction(T("Hard Cut (5 ms)"), [this, nextId]() {
-        if (auto* n = findNoteById(nextId)) {
-            n->voiceOverlapOverrideMs = 5.0;
-            emit notesChanged();
-            update();
-        }
-    });
-    menu.exec(mapToGlobal(pos));
 }
 
 void PianoRollWidget::showGridContextMenu(const QPoint& pos) {
@@ -257,8 +241,13 @@ void PianoRollWidget::pressNoteOrPitchPoint(QMouseEvent* event) {
     const int hitId = hitTestNote(pos, onRightEdge);
     if (hitId >= 0) {
         if (event->modifiers() & Qt::ShiftModifier) {
-            if (m_selectedIds.count(hitId)) m_selectedIds.erase(hitId);
-            else m_selectedIds.insert(hitId);
+            if (m_selectedIds.erase(hitId)) {
+                m_selectedNoteId = m_selectedIds.empty() ? -1 : *m_selectedIds.begin();
+                emit noteSelected(m_selectedNoteId);
+                update();
+                return;
+            }
+            m_selectedIds.insert(hitId);
         } else if (m_selectedIds.count(hitId) == 0) {
             m_selectedIds = {hitId};
         }
@@ -720,7 +709,68 @@ bool PianoRollWidget::event(QEvent* event) {
             return true;
         }
     }
+    // Tab would move the focus to another widget before reaching keyPressEvent.
+    if (event->type() == QEvent::KeyPress && m_selectedNoteId >= 0) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (!(key->modifiers() & ~Qt::ShiftModifier) && (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab)) {
+            editAdjacentLyric(key->key() == Qt::Key_Backtab || (key->modifiers() & Qt::ShiftModifier) ? -1 : 1);
+            return true;
+        }
+    }
+    if (event->type() == QEvent::ToolTip) {
+        const auto* help = static_cast<QHelpEvent*>(event);
+        bool onEdge = false;
+        const NoteAlias* alias = help->pos().x() >= kKeyWidth ? noteAlias(hitTestNote(help->pos(), onEdge)) : nullptr;
+        if (alias && m_dragMode == DragMode::None) QToolTip::showText(help->globalPos(), alias->detail, this);
+        else QToolTip::hideText();
+        return true;
+    }
     return QOpenGLWidget::event(event);
+}
+
+bool PianoRollWidget::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::Wheel && (watched == m_aliasList || watched == m_aliasList->viewport())) {
+        // The list keeps the wheel even at its ends: what it leaves would scroll the piano roll.
+        const auto* wheel = static_cast<QWheelEvent*>(event);
+        QScrollBar* bar = m_aliasList->verticalScrollBar();
+        const int rowHeight = std::max(1, m_aliasList->sizeHintForRow(0));
+        const double px = wheel->pixelDelta().isNull() ? wheel->angleDelta().y() / 120.0 * 3.0 * rowHeight
+                                                       : wheel->pixelDelta().y();
+        m_aliasWheelPx += px;
+        const int moved = static_cast<int>(m_aliasWheelPx);
+        m_aliasWheelPx -= moved;
+        bar->setValue(bar->value() - moved);
+        event->accept();
+        return true;
+    }
+    if (watched != m_inlineEdit || event->type() != QEvent::KeyPress) return QOpenGLWidget::eventFilter(watched, event);
+    const auto* key = static_cast<QKeyEvent*>(event);
+    switch (key->key()) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter: // handled here: the line edit would pass it on, and Enter opens the editor
+        commitInlineLyricEdit();
+        return true;
+    case Qt::Key_Tab:
+    case Qt::Key_Backtab:
+        editAdjacentLyric(key->key() == Qt::Key_Backtab || (key->modifiers() & Qt::ShiftModifier) ? -1 : 1);
+        return true;
+    case Qt::Key_Down:
+    case Qt::Key_Up:
+        moveAliasChoice(key->key() == Qt::Key_Down ? 1 : -1);
+        return true;
+    case Qt::Key_PageDown:
+    case Qt::Key_PageUp:
+        moveAliasChoice(key->key() == Qt::Key_PageDown ? 9 : -9);
+        return true;
+    case Qt::Key_Escape: // leave the lyric as it was
+        m_aliasList->hide();
+        m_inlineEditNoteId = -1;
+        m_inlineEdit->hide();
+        setFocus();
+        return true;
+    default:
+        return QOpenGLWidget::eventFilter(watched, event);
+    }
 }
 
 void PianoRollWidget::keyPressEvent(QKeyEvent* event) {
@@ -732,7 +782,13 @@ void PianoRollWidget::keyPressEvent(QKeyEvent* event) {
         deleteSelectedNote();
         return;
     }
-    if (event->key() == Qt::Key_F2 && m_selectedNoteId >= 0) {
+    if (event->key() == Qt::Key_V && event->modifiers() == Qt::NoModifier && m_selectedNoteId >= 0) {
+        beginInlineLyricEdit(m_selectedNoteId);
+        showAliasChoices(true);
+        return;
+    }
+    if ((event->key() == Qt::Key_F2 || event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
+        m_selectedNoteId >= 0) {
         beginInlineLyricEdit(m_selectedNoteId);
         return;
     }
@@ -779,6 +835,10 @@ void PianoRollWidget::keyPressEvent(QKeyEvent* event) {
             }
             return;
         }
+        if (!(event->modifiers() & Qt::AltModifier)) {
+            selectAdjacentNote(dir, event->modifiers() & Qt::ShiftModifier);
+            return;
+        }
         const int step = (event->modifiers() & Qt::ShiftModifier) ? core::kTicksPerBeat : m_snapTicks;
         bool moved = false;
         for (auto& n : m_notes) {
@@ -809,6 +869,7 @@ void PianoRollWidget::keyPressEvent(QKeyEvent* event) {
         }
         if (moved) {
             syncAutoMode2Connections();
+            revealNote(m_selectedNoteId);
             emit notesChanged();
             update();
         }

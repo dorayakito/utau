@@ -197,7 +197,11 @@ std::vector<float> MacresResampler::resample(const ResampleRequest& req) const {
     o.pitchCents = [&req](double ms) { return samplePitchCurveCents(req.pitchCurveCents, ms); };
     o.modulation = [&req](double ms) { return modulationAt(req, ms); };
     const std::vector<double> y = classic::macres::render(source->analysis, source->samples(*req.wav), o);
-    if (y.empty()) return TainahResampler().resample(req);
+    if (y.empty()) {
+        ResampleRequest same = req;
+        same.levelVoice = false; // macres does not even out the volume either
+        return TainahResampler().resample(same);
+    }
     return finish(req, y, source->sampleRate, o.durationMs);
 }
 

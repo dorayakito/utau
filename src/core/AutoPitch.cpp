@@ -4,6 +4,7 @@
 // OpenUtau / UtauV contributors). See AutoPitch.hpp.
 
 #include "core/AutoPitch.hpp"
+#include "core/PitchCurve.hpp"
 
 #include <yaml-cpp/yaml.h>
 
@@ -307,6 +308,7 @@ T get(const YAML::Node& n, const char* key, T fallback) {
 
 std::string normalizePhoneme(const std::string& lyric) {
     if (trim(lyric).empty()) return "R";
+    if (isContinuationLyric(trim(lyric))) return "+"; // "-" extends a note too, it is not a rest
     std::string token = extractPrimaryToken(lyric);
     if (startsWith(token, "+~")) token = trim(token.substr(2));
     else if (startsWith(token, "-")) token = trim(token.substr(1));

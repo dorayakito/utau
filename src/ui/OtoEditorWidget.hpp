@@ -26,6 +26,8 @@ public:
     void setEntry(const core::OtoEntry& entry, std::shared_ptr<const core::WavData> wav);
     const core::OtoEntry& entry() const { return m_entry; }
 
+    void audition(); ///< Plays the slice being edited
+
 signals:
     void entryChanged(const core::OtoEntry& updated);
     void auditionRequested(const core::OtoEntry& entry);

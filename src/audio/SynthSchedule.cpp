@@ -35,13 +35,6 @@ std::vector<int> buildPitchCurveCents(const std::vector<core::Note>& sortedNotes
 
 namespace {
 
-
-/// "+" and "-" continue the previous phoneme (OpenUTAU / Synthesizer V convention): the
-/// note sustains the previous sample, starting past its consonant, with no new attack.
-bool isContinuationLyric(const std::string& lyric) {
-    return lyric == "+" || lyric == "-";
-}
-
 /// Crossfade length wanted at the head of `nxt`. An explicit VoiceOverlap is honoured
 /// (5 ms anti-click floor). Otherwise very short oto overlaps are lengthened up to
 /// kMinAutoCrossfadeSec, capped at 80% of the preutterance so the previous note never
@@ -66,7 +59,7 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
     for (size_t k = 0; k < sched.size(); ++k) {
         ScheduledNote& cur = sched[k];
         const core::Note& curNote = sorted[cur.origIdx];
-        const bool canHaveVc = !cur.isFallback && cur.oto && cur.wav && !isContinuationLyric(curNote.lyric);
+        const bool canHaveVc = !cur.isFallback && cur.oto && cur.wav && !core::isContinuationLyric(curNote.lyric);
         const std::string consonant = canHaveVc ? core::syllableConsonant(curNote.lyric) : std::string();
 
         if (!consonant.empty()) {
@@ -74,11 +67,10 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
             // phrase start: "- <consonant>" (silence into the syllable).
             std::string key;
             if (k > 0) {
-                const core::Note& prevNote = sorted[sched[k - 1].origIdx];
-                const int gapTicks = curNote.startTick - (prevNote.startTick + prevNote.lengthTicks);
+                const int gapTicks = curNote.startTick - sched[k - 1].endTick;
                 const double gapSec = (gapTicks > 0) ? ticksToSeconds(gapTicks, projectTempo) : 0.0;
                 if (gapTicks >= -20 && gapSec <= 0.025) {
-                    const std::string vowel = core::extractTrailingVowel(prevNote.lyric);
+                    const std::string vowel = core::extractTrailingVowel(sched[k - 1].phoneme);
                     if (!vowel.empty()) key = vowel + " " + consonant;
                 }
             }
@@ -106,7 +98,12 @@ void insertVcTransitions(std::vector<ScheduledNote>& sched, const std::vector<co
                     cur.preutterSec = std::max(0.0, vc.preutterSec);
                     cur.actualStartSec = cur.nominalStartSec - cur.preutterSec;
                 }
-                vc.overlapSec = std::max(0.0, vo->overlapMs / 1000.0);
+                // The note's own overlap is its crossfade with the previous note, which is now the
+                // transition's. Between the transition and the syllable it stays automatic.
+                vc.overlapSec = cur.overlapExplicit ? cur.overlapSec : std::max(0.0, vo->overlapMs / 1000.0);
+                vc.overlapExplicit = cur.overlapExplicit;
+                cur.overlapSec = std::min(std::max(0.0, cur.oto->overlapMs / 1000.0), cur.preutterSec);
+                cur.overlapExplicit = false;
                 vc.durSec = std::max(0.05, cur.preutterSec + 0.02);
                 vc.nominalEndSec = vc.nominalStartSec + vc.durSec;
                 vc.actualStartSec = vc.nominalStartSec - vc.preutterSec;
@@ -134,15 +131,28 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
         if (note.lyric == "R" || note.lyric == "r" || note.lyric.empty()) {
             continue;
         }
-        if (note.startTick + note.lengthTicks <= startTick) {
+        // Sung as part of the note it extends (added to that item below).
+        if (core::isTiedToPrevious(sorted, origIdx, project.tempo)) continue;
+        size_t lastIdx = origIdx;
+        while (core::isTiedToPrevious(sorted, lastIdx + 1, project.tempo)) ++lastIdx;
+        const core::Note& lastNote = sorted[lastIdx];
+        if (lastNote.startTick + lastNote.lengthTicks <= startTick) {
             continue;
         }
 
         ScheduledNote item;
         item.origIdx = origIdx;
+        item.endTick = lastNote.startTick + lastNote.lengthTicks;
+        item.phoneme = note.lyric;
         item.noteTempo = note.tempoOverride.value_or(project.tempo);
         item.nominalStartSec = ticksToSeconds(note.startTick, project.tempo) - originSec;
         item.durSec = std::max(0.01, ticksToSeconds(note.lengthTicks, item.noteTempo));
+        for (size_t i = origIdx + 1; i <= lastIdx; ++i) {
+            const double partStart = ticksToSeconds(sorted[i].startTick, project.tempo) - originSec;
+            const double partDur = ticksToSeconds(sorted[i].lengthTicks, sorted[i].tempoOverride.value_or(project.tempo));
+            item.tied.push_back({i, partStart});
+            item.durSec = std::max(item.durSec, partStart + partDur - item.nominalStartSec);
+        }
         item.nominalEndSec = item.nominalStartSec + item.durSec;
 
         const size_t k = sched.size();
@@ -150,11 +160,10 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
         int gapTicks = 0;
         double gapSec = 0.0;
         if (k > 0) {
-            const auto& prev = sorted[sched[k - 1].origIdx];
-            gapTicks = note.startTick - (prev.startTick + prev.lengthTicks);
+            gapTicks = note.startTick - sched[k - 1].endTick;
             gapSec = (gapTicks > 0) ? ticksToSeconds(gapTicks, project.tempo) : 0.0;
             if (gapTicks >= -20 && gapSec <= 0.025) {
-                prevLyric = prev.lyric;
+                prevLyric = sched[k - 1].phoneme;
             }
         }
 
@@ -169,7 +178,7 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
                 ? std::max(0.0, *note.preUtteranceOverrideMs / 1000.0)
                 : std::max(0.0, item.oto->preutteranceMs / 1000.0);
             item.overlapExplicit = note.voiceOverlapOverrideMs.has_value();
-        item.overlapSec = note.voiceOverlapOverrideMs.has_value()
+            item.overlapSec = note.voiceOverlapOverrideMs.has_value()
                 ? std::max(0.0, *note.voiceOverlapOverrideMs / 1000.0)
                 : std::max(0.0, item.oto->overlapMs / 1000.0);
         } else {
@@ -178,11 +187,9 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
         }
 
         if (k > 0) {
-            const auto& prev = sorted[sched[k - 1].origIdx];
+            const double prevDurSec = sched[k - 1].durSec;
             double availPrevSec = 0.0;
             if (gapTicks < 0) {
-                const double prevTempo = prev.tempoOverride.value_or(project.tempo);
-                const double prevDurSec = std::max(0.01, ticksToSeconds(prev.lengthTicks, prevTempo));
                 const double prevFloorSec = std::max(
                     sched[k - 1].actualStartSec + 0.01,
                     sched[k - 1].nominalStartSec + prevDurSec * 0.5);
@@ -190,8 +197,6 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
             } else if (gapSec > 0.025) {
                 availPrevSec = gapSec;
             } else {
-                const double prevTempo = prev.tempoOverride.value_or(project.tempo);
-                const double prevDurSec = std::max(0.01, ticksToSeconds(prev.lengthTicks, prevTempo));
                 availPrevSec = gapSec + prevDurSec * 0.5;
             }
 
@@ -212,9 +217,10 @@ std::vector<ScheduledNote> buildSchedule(const core::Project& project, const std
             }
         }
 
-        // Continuation: reuse the previous note's sample, skipping its consonant (stp), with a
-        // short crossfade lead-in, so the vowel sustains without a new attack.
-        if (isContinuationLyric(note.lyric) && k > 0 && !sched[k - 1].isFallback &&
+        // Continuation that is not adjacent to what it extends (a gap in between): resume the
+        // previous sample past its consonant (stp), so the vowel returns without a new attack.
+        if (core::isContinuationLyric(note.lyric) && k > 0) item.phoneme = sched[k - 1].phoneme;
+        if (core::isContinuationLyric(note.lyric) && k > 0 && !sched[k - 1].isFallback &&
             sched[k - 1].oto && sched[k - 1].wav) {
             const auto& prevNote = sched[k - 1];
             item.oto = prevNote.oto;

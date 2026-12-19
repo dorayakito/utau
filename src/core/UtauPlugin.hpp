@@ -35,7 +35,8 @@ bool writePluginTempUst(const std::string& filePath,
 bool applyPluginTempUst(const std::string& filePath,
                         std::vector<Note>& allNotes,
                         const std::vector<size_t>& targetIndices,
-                        std::string* errorMsg = nullptr);
+                        std::string* errorMsg = nullptr,
+                        double tempo = 120.0);
 
 /// Executes a plugin binary/script (or .exe via wine on Linux) with `tempUstPath`.
 bool executeUtauPlugin(const UtauPluginInfo& plugin,

@@ -58,6 +58,12 @@ struct NoteTiming {
     double crossfadeInSec = 0.0;  ///< Crossfade with the previous note (0 = none)
     int prevNoteId = -1;          ///< Note it crossfades from (-1 = none)
     bool explicitOverlap = false; ///< Crossfade length set by the user (VoiceOverlap)
+    double overlapSec = 0.0;      ///< Overlap asked for, whether or not there is a note to fade from
+    double stpExtraMs = 0.0;      ///< Head of the sample skipped because the preutterance did not fit
+    bool sampled = false;         ///< Sung from a voicebank sample (not the built-in vowel)
+    std::string alias;            ///< oto.ini entry used. A note with a VC transition has two timings
+    std::string wavFile;          ///< Sample of that entry
+    std::vector<int> tiedNoteIds; ///< "+" notes that hold this one
 };
 
 struct RenderResult {

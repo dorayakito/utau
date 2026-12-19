@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <unordered_set>
+#include <unordered_map>
+#include "audio/CrossfadeTools.hpp"
 #include "audio/AudioPlayer.hpp"
 #include "audio/SynthEngine.hpp"
 #include "audio/VoicebankCache.hpp"
@@ -22,6 +25,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QGroupBox;
 class QHBoxLayout;
+class QAction;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -46,6 +50,7 @@ namespace utau::ui {
 class FeatureManager;
 
 class OtoEditorWidget;
+class MinimapWidget;
 class PianoRollWidget;
 
 class MainWindow : public QMainWindow {
@@ -126,15 +131,26 @@ private:
     void loadVoicebankDirectory(const QString& dir);
     void applyMode2PointsToSelected();
     void clearPitchOnSelected();
-    void applyAutoCrossfade();
-    void resetAllEnvelopes();
+    /// The classic UTAU envelope buttons. They act on the selected notes when there are two or
+    /// more, and on the whole layer otherwise.
+    enum class EnvelopeTool { Acpt, P2P3, P1P4, Opt, Reset };
+    void applyEnvelopeTool(EnvelopeTool tool);
+    /// Crossfade lengths of the same notes; `onlyNoteId` limits it to the crossfade into that note
+    /// (or to the selection it is part of).
+    void changeCrossfades(audio::CrossfadeLength mode, double value, int onlyNoteId = -1);
+    void applyEnvelopePreset(audio::EnvelopePreset preset);
+    void fillCrossfadeMenu(QMenu* menu, int onlyNoteId = -1);
+    QString crossfadeSummary(const std::vector<core::Note>& notes, const std::unordered_set<int>& selected);
     std::uint64_t cacheUsageBytes() const;
     void clearAllCaches();
     void applyBatchLyrics();
+    void syncBatchLyrics(); ///< Shows the lyrics of the selected notes in the Lyric field
     void syncActiveTrackFromRoll();
     void switchActiveTrack(int index);
     void refreshLayersList();
     void updateGhostTracks();
+    void syncAliasLabel();
+    void syncTimingFields(); ///< Preutterance, overlap and STP of the selected note
     void refreshCrossfades();
     void showVoicebankProfile();
     void refreshPluginsMenu();
@@ -172,6 +188,7 @@ private:
     bool m_autoPitchRunning = false;
     QTabWidget* m_tabs = nullptr;
     PianoRollWidget* m_pianoRoll = nullptr;
+    MinimapWidget* m_minimap = nullptr;
     OtoEditorWidget* m_otoEditor = nullptr;
     QTimer* m_playTimer = nullptr;
     QTimer* m_autosaveTimer = nullptr;
@@ -199,6 +216,13 @@ private:
     QLineEdit* m_globalFlagsEdit = nullptr;
 
     QLineEdit* m_lyricEdit = nullptr;
+    QLabel* m_aliasLabel = nullptr;
+    QDoubleSpinBox* m_preutterSpin = nullptr;
+    QDoubleSpinBox* m_overlapSpin = nullptr;
+    QDoubleSpinBox* m_stpSpin = nullptr;
+    QAction* m_minimapAct = nullptr;
+    struct NoteTimingMs { double preutterMs = 0.0, overlapMs = 0.0; };
+    std::unordered_map<int, NoteTimingMs> m_noteTimings; ///< What each note is rendered with
     QSpinBox* m_noteNumSpin = nullptr;
     QSpinBox* m_lengthSpin = nullptr;
     QSpinBox* m_intensitySpin = nullptr;

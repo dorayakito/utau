@@ -140,6 +140,10 @@ protected:
         m_hovering = true;
         if (!m_wav || m_wav->samples.empty()) return;
 
+        if (m_heldKey != 0) {
+            applyMarkerAtMs(markerOfKey(m_heldKey), xToMs(m_hoverX));
+            return;
+        }
         if (m_dragTarget == Marker::None) {
             setCursor(hitTestMarker(m_hoverX) != Marker::None ? Qt::SizeHorCursor : Qt::CrossCursor);
             update();
@@ -182,34 +186,44 @@ protected:
             return;
         }
 
-        const double ms = xToMs(m_hoverX);
-        switch (event->key()) {
-        case Qt::Key_Q:
-            applyMarkerAtMs(Marker::Offset, ms);
-            return;
-        case Qt::Key_W:
-            applyMarkerAtMs(Marker::Consonant, ms);
-            return;
-        case Qt::Key_E:
-            applyMarkerAtMs(Marker::Overlap, ms);
-            return;
-        case Qt::Key_R:
-            applyMarkerAtMs(Marker::Preutterance, ms);
-            return;
-        case Qt::Key_T:
-            applyMarkerAtMs(Marker::Cutoff, ms);
-            return;
-        case Qt::Key_Space:
+        if (event->key() == Qt::Key_Space) {
             emit auditionRequested();
             return;
-        default:
-            break;
         }
-        QWidget::keyPressEvent(event);
+        const Marker marker = markerOfKey(event->key());
+        if (marker == Marker::None || event->modifiers() != Qt::NoModifier) {
+            QWidget::keyPressEvent(event);
+            return;
+        }
+        if (event->isAutoRepeat()) return;
+        // The marker comes to the mouse, and goes with it while the key is held.
+        m_heldKey = event->key();
+        applyMarkerAtMs(marker, xToMs(m_hoverX));
+    }
+
+    void keyReleaseEvent(QKeyEvent* event) override {
+        if (event->key() == m_heldKey && !event->isAutoRepeat()) m_heldKey = 0;
+        QWidget::keyReleaseEvent(event);
+    }
+
+    void focusOutEvent(QFocusEvent* event) override {
+        m_heldKey = 0; // the release would go to another widget
+        QWidget::focusOutEvent(event);
     }
 
 private:
     enum class Marker { None, Offset, Overlap, Preutterance, Consonant, Cutoff };
+
+    static Marker markerOfKey(int key) {
+        switch (key) {
+        case Qt::Key_Q: return Marker::Offset;
+        case Qt::Key_W: return Marker::Consonant;
+        case Qt::Key_E: return Marker::Overlap;
+        case Qt::Key_R: return Marker::Preutterance;
+        case Qt::Key_T: return Marker::Cutoff;
+        default: return Marker::None;
+        }
+    }
 
     void applyMarkerAtMs(Marker target, double rawMs) {
         const double totalMs = totalDurationMs();
@@ -225,7 +239,7 @@ private:
             m_entry.overlapMs = ms - m_entry.offsetMs;
             break;
         case Marker::Preutterance:
-            m_entry.preutteranceMs = ms - m_entry.offsetMs;
+            m_entry.preutteranceMs = std::max(0.0, ms - m_entry.offsetMs);
             break;
         case Marker::Cutoff:
             if (m_entry.cutoffMs < 0.0) {
@@ -287,6 +301,7 @@ private:
     core::OtoEntry m_entry;
     std::shared_ptr<const core::WavData> m_wav;
     Marker m_dragTarget = Marker::None;
+    int m_heldKey = 0; ///< Q/W/E/R/T being held (0 = none)
     double m_zoom = 1.0;
     double m_scrollRatio = 0.0;
     bool m_hovering = false;
@@ -330,6 +345,7 @@ OtoEditorWidget::OtoEditorWidget(QWidget* parent)
         sp->setSuffix(" ms");
         connect(sp, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, &OtoEditorWidget::onSpinEdited);
     }
+    m_preutterSpin->setMinimum(0.0);
     connect(m_aliasEdit, &QLineEdit::editingFinished, this, &OtoEditorWidget::onSpinEdited);
 
     form->addRow(T("Alias:"), m_aliasEdit);
@@ -345,7 +361,7 @@ OtoEditorWidget::OtoEditorWidget(QWidget* parent)
     m_auditionBtn = new QPushButton(T("▶ Audition Slice (Space)"), this);
     m_auditionBtn->setEnabled(false);
     connect(m_auditionBtn, &QPushButton::clicked, [this]() {
-        emit auditionRequested(m_entry);
+        audition();
     });
     btnCol->addWidget(m_auditionBtn);
 
@@ -395,6 +411,10 @@ void OtoEditorWidget::onSpinEdited() {
     m_entry.overlapMs = m_overlapSpin->value();
     m_waveform->setData(m_entry, m_wav);
     emit entryChanged(m_entry);
+}
+
+void OtoEditorWidget::audition() {
+    if (m_auditionBtn->isEnabled()) emit auditionRequested(m_entry);
 }
 
 } // namespace utau::ui

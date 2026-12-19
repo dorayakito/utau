@@ -26,8 +26,17 @@ std::vector<float> synthFallbackVowel(const std::vector<core::Note>& sortedNotes
                                       double durationSec, double tempo, bool mode2,
                                       const core::ParsedFlags& flags, int sampleRate);
 
+/// A "+" note sung as part of the item of the note it extends.
+struct TiedPart {
+    size_t origIdx = 0;
+    double nominalStartSec = 0.0;
+};
+
 struct ScheduledNote {
     size_t origIdx = 0;
+    std::vector<TiedPart> tied; ///< Notes that extend this one, in order; durSec covers them
+    int endTick = 0;            ///< End of the last note covered
+    std::string phoneme;        ///< Lyric being sung: what the next note's transition comes from
     double noteTempo = 120.0;
     double nominalStartSec = 0.0;
     double durSec = 0.0;

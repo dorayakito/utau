@@ -10,6 +10,9 @@
 #include "core/UtauPitchCodec.hpp"
 #include "tainah.h"
 
+#include <span>
+#include <numbers>
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -32,6 +35,78 @@ std::vector<lt_curve_point> modulationCurveForRender(const ResampleRequest& req)
         out.push_back(lt_curve_point{t, std::clamp(pt.value, 0.0, 100.0)});
     }
     return out;
+}
+
+/// Level of the voiced sound in [from, to): RMS (dB) of the louder half of its 20 ms frames. Frames
+/// where the low band does not dominate (fricatives, breath) do not count.
+struct VoiceLevel {
+    double db = 0.0;
+    size_t frames = 0; ///< Voiced frames found, 10 ms apart
+};
+
+VoiceLevel measureVoice(std::span<const float> x, int sampleRate) {
+    const size_t hop = static_cast<size_t>(std::max(1, sampleRate / 100));
+    const double a = 1.0 - std::exp(-2.0 * std::numbers::pi * 1500.0 / sampleRate);
+    std::vector<double> full(x.size() / hop, 0.0), low(full.size(), 0.0);
+    double lp1 = 0.0, lp2 = 0.0;
+    for (size_t i = 0; i < full.size() * hop; ++i) {
+        lp1 += a * (x[i] - lp1);
+        lp2 += a * (lp1 - lp2);
+        full[i / hop] += static_cast<double>(x[i]) * x[i];
+        low[i / hop] += lp2 * lp2;
+    }
+    std::vector<double> energies;
+    for (size_t f = 0; f + 1 < full.size(); ++f) {
+        const double e = (full[f] + full[f + 1]) / static_cast<double>(2 * hop);
+        if (e > 1e-7 && low[f] + low[f + 1] > 0.25 * (full[f] + full[f + 1])) energies.push_back(e);
+    }
+    VoiceLevel out;
+    out.frames = energies.size();
+    if (energies.empty()) return out;
+    const size_t half = (energies.size() + 1) / 2;
+    std::nth_element(energies.begin(), energies.begin() + static_cast<std::ptrdiff_t>(half - 1), energies.end(),
+                     std::greater<>());
+    double sum = 0.0;
+    for (size_t i = 0; i < half; ++i) sum += energies[i];
+    out.db = 10.0 * std::log10(sum / static_cast<double>(half));
+    return out;
+}
+
+/// Brings a rendered note to a common voice level, so the recordings' own differences in volume are
+/// not heard from note to note. One gain for the whole note: its dynamics stay. `strength` 0..1.
+void levelVoice(std::vector<float>& out, const ResampleRequest& req, double strength) {
+    constexpr double kTargetDb = -18.0;
+    constexpr double kMaxBoostDb = 18.0;
+    constexpr size_t kMinVoicedFrames = 4;
+    if (strength <= 0.0 || out.empty()) return;
+
+    // Voiced frames of the sample region: a sound without voice ("- s") has no level of its own to
+    // match, so it moves with the rest of its recording.
+    size_t voiced = kMinVoicedFrames;
+    if (req.frq && !req.frq->f0.empty() && req.frq->samplesPerFrq > 0) {
+        const EffectiveOtoParams eff = computeEffectiveOto(req.oto, req.stpMs, req.wav->samples.size(), req.wav->sampleRate);
+        const double perMs = req.wav->sampleRate / 1000.0;
+        const double begin = eff.effOffsetMs * perMs;
+        const double end = eff.effCutoffMs < 0.0 ? begin - eff.effCutoffMs * perMs
+                                                 : static_cast<double>(req.wav->samples.size()) - eff.effCutoffMs * perMs;
+        const auto& f0 = req.frq->f0;
+        size_t samples = 0;
+        for (size_t i = static_cast<size_t>(begin / req.frq->samplesPerFrq); i < f0.size() &&
+             static_cast<double>(i) * req.frq->samplesPerFrq < end; ++i) {
+            if (f0[i] > 0.0) samples += static_cast<size_t>(req.frq->samplesPerFrq);
+        }
+        voiced = samples * 100 / static_cast<size_t>(req.wav->sampleRate);
+    }
+    VoiceLevel level;
+    if (voiced >= kMinVoicedFrames) level = measureVoice(out, req.outSampleRate);
+    if (level.frames < kMinVoicedFrames) level = measureVoice(req.wav->samples, req.wav->sampleRate);
+    if (level.frames < kMinVoicedFrames) return;
+
+    double gain = std::pow(10.0, std::min(kMaxBoostDb, (kTargetDb - level.db) * strength) / 20.0);
+    float peak = 0.0f;
+    for (float v : out) peak = std::max(peak, std::abs(v));
+    if (gain > 1.0 && peak * gain > 0.9) gain = std::max(1.0, 0.9 / peak); // a boost never clips
+    for (float& v : out) v = static_cast<float>(v * gain);
 }
 
 } // namespace
@@ -84,10 +159,7 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
     opts.tail_start_ms = std::numeric_limits<double>::quiet_NaN();
 
     // Extended Tainah ABI v2 parameters (from Tainah.yaml)
-    const double formantShift = (req.flags.find('F') != std::string::npos)
-        ? core::getFlagValue(req.flags, 'F', 0.0)
-        : core::getFlagValue(req.flags, 'P', 0.0);
-    opts.formant_shift = std::clamp(formantShift, -100.0, 100.0);
+    opts.formant_shift = std::clamp(core::getFlagValue(req.flags, 'F', 0.0), -100.0, 100.0);
     opts.consonant_adjustment = std::clamp(core::getFlagValue(req.flags, 'C', 0.0), -100.0, 100.0);
     opts.target_consonant_ms = eff.effConsonantMs / speed;
     opts.has_target_consonant = 1;
@@ -141,6 +213,10 @@ std::vector<float> TainahResampler::resample(const ResampleRequest& req) const {
     const int pcmRate = pcm.sample_rate == 0 ? req.outSampleRate : static_cast<int>(pcm.sample_rate);
     std::vector<float> out = convertRate(
         std::span(pcm.samples, static_cast<size_t>(pcm.length)), pcmRate, req.outSampleRate);
+    if (req.levelVoice) {
+        // Same flag and default as world4utau's peak compressor.
+        levelVoice(out, req, std::clamp(core::getFlagValue(req.flags, 'P', 86.0), 0.0, 100.0) / 100.0);
+    }
     IntensityGain intensity(req);
     for (size_t i = 0; i < out.size(); ++i) {
         out[i] = static_cast<float>(std::clamp(out[i] * intensity.at(i, req.outSampleRate), -0.98, 0.98));
@@ -219,8 +295,10 @@ std::vector<float> BuiltinResampler::resample(const ResampleRequest& req) const 
     const double vowelRate = (vowelAvail > 0.0) ? std::min(1.0, vowelAvail / vowelNeeded) : 0.0; // stretch only when needed
     // Heavy stretch makes PSOLA re-read the same grains, which is audible as graininess.
     if (req.maxStretch > 0.0 && vowelRate * req.maxStretch < 1.0) {
-        TainahResampler tainah;
-        return tainah.resample(req);
+        // At the level of the PSOLA notes around it, which are not evened out.
+        ResampleRequest same = req;
+        same.levelVoice = false;
+        return TainahResampler().resample(same);
     }
     auto srcPosAt = [&](double t) -> double {
         if (t < consLenOut) return offsetIdx + t / velScale;

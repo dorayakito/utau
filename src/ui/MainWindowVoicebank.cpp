@@ -167,6 +167,7 @@ void MainWindow::onOtoEntryEdited(const core::OtoEntry& updated) {
 void MainWindow::onOtoAuditionRequested(const core::OtoEntry& entry) {
     auto wav = m_vbCache.getWav(entry.wavFile);
     if (!wav) return;
+    if (m_playing) onPause(); // the song would keep playing over it
     const auto rendered = m_synth.renderOtoPreview(entry, *wav, 60, 650.0);
     m_player.playBuffer(rendered.samples, rendered.sampleRate);
 }
@@ -222,6 +223,7 @@ void MainWindow::openPrefixMapDialog() {
     if (m_playing) onStop(); else stopRenderThread();
     if (showPrefixMapDialog(this, m_voicebank, m_vbCache)) {
         m_synth.clearCache();
+        refreshCrossfades();
         statusBar()->showMessage(T("Prefix map saved and applied."));
     }
 }
